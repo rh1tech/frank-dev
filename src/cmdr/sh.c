@@ -1,0 +1,485 @@
+/*
+ * frank-dev — the shell: the commands typed on the commander's command line.
+ * Output goes to the terminal (the user screen behind the panels).
+ *
+ * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include "frank/psram.h"
+#include "cmdr.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "api/prog.h"
+#include "cc/cc.h"
+#include "cc/gcc295.h"
+#include "lua/lua_run.h"
+#include "net/net.h"
+#include "sys/settings.h"
+#include "frank/platform.h"
+#include "fs/fsx.h"
+#include "pico/stdlib.h"
+#include "kbd/kbd.h"
+#include "sys/clock.h"
+#include "sys/sys.h"
+#include "term/term.h"
+#include "util/text.h"
+#include "video/vid.h"
+
+#define MAXARG 16
+
+static int split(char *s, char **argv) {
+    int n = 0;
+    while (*s && n < MAXARG) {
+        while (*s == ' ') s++;
+        if (!*s) break;
+        if (*s == '"') {
+            argv[n++] = ++s;
+            while (*s && *s != '"') s++;
+        } else {
+            argv[n++] = s;
+            while (*s && *s != ' ') s++;
+        }
+        if (*s) *s++ = 0;
+    }
+    return n;
+}
+
+static bool stop_requested(void) {
+    sys_poll();
+    kbd_key_t k;
+    while (kbd_get(&k))
+        if (k.code == KEY_ESC || (k.code == 'c' && (k.mods & KMOD_CTRL)) || k.code == KEY_BREAK) return true;
+    return kbd_break();
+}
+
+static void err(const char *what, const char *path, FRESULT r) {
+    char d[FSX_PATH + 4];
+    fsx_display(path, d, sizeof d);
+    term_printf("%s %s: %s\n", what, d, fsx_error(r));
+}
+
+/* ---- the commands ---- */
+
+static void c_help(int argc, char **argv, char *cwd) {
+    (void)argc, (void)argv, (void)cwd;
+    term_puts("cd [dir]          the directory              dir [path]        list files\n"
+              "type file         show a text file           view file         the viewer\n"
+              "copy src dst      copy files, directories    move src dst      move or rename\n"
+              "del path...       delete (dirs with all)     md dir, rd dir    make, remove a directory\n"
+              "cls               clear the screen           mem               memory\n"
+              "date [Y-M-D]      the date                   time [h:m:s]      the time\n"
+              "mode 640|800      the screen                 ver               the version\n"
+              "run file [args]   run a .c, .rsp, .lua, .elf tcc ...           the C compiler's command line\n"
+              "gcc [-O2] [-c] [-o x.elf] file...  gcc 2.95.3: .c, .s, .o into a program (run x.elf)\n"
+              "lua [file]        Lua: a script, or a prompt edit [file]       the IDE\n"
+              "net [scan|join|off|dns|get]  the network (net join SSID PASSWORD, net get URL [file])\n"
+              "font [vga|terminus]  the screen's font\n"
+              "restart, bootsel  restart the board\n");
+}
+
+static void c_cd(int argc, char **argv, char *cwd) {
+    if (argc < 2) {
+        char d[FSX_PATH + 4];
+        fsx_display(cwd, d, sizeof d);
+        term_printf("%s\n", d);
+        return;
+    }
+    char np[FSX_PATH];
+    fsx_join(cwd, argv[1], np);
+    if (!fsx_is_dir(np)) {
+        err("No such directory", np, FR_NO_PATH);
+        return;
+    }
+    strcpy(cwd, np);
+    sh_cwd_changed = true;
+}
+
+static void c_dir(int argc, char **argv, char *cwd) {
+    char path[FSX_PATH];
+    fsx_join(cwd, argc > 1 ? argv[1] : ".", path);
+    fsx_list_t l = {0};
+    const FRESULT r = fsx_list_read(&l, path, false);
+    if (r != FR_OK) {
+        err("Cannot list", path, r);
+        fsx_list_free(&l);
+        return;
+    }
+    fsx_list_sort(&l, FSX_BY_NAME);
+    char d[FSX_PATH + 4];
+    fsx_display(path, d, sizeof d);
+    term_printf(" Directory of %s\n\n", d);
+    uint64_t total = 0;
+    int files = 0, dirs = 0;
+    const int nw = vid_cols() - 40;
+    for (int i = 0; i < l.n; i++) {
+        const fsx_entry_t *e = &l.e[i];
+        char line[FSX_PATH + 64], name[FSX_PATH];
+        utf8_copy(name, sizeof name, e->name, nw);
+        const int pad = nw - utf8_len(name);
+        if (e->attr & AM_DIR) {
+            snprintf(line, sizeof line, "%s%*s     <DIR>   ", name, pad > 0 ? pad : 0, "");
+            dirs++;
+        } else {
+            snprintf(line, sizeof line, "%s%*s %13lu ", name, pad > 0 ? pad : 0, "", (unsigned long)e->size);
+            files++, total += e->size;
+        }
+        term_puts(line);
+        if (e->date)
+            term_printf(" %02u.%02u.%04u %02u:%02u", e->date & 31, (e->date >> 5) & 15, (e->date >> 9) + 1980,
+                        e->time >> 11, (e->time >> 5) & 63);
+        term_putc('\n');
+        if (stop_requested()) break;
+    }
+    FATFS *fs;
+    DWORD fre = 0;
+    f_getfree("", &fre, &fs);
+    term_printf("%9d file(s) %14llu bytes\n%9d dir(s)  %14llu bytes free\n", files, (unsigned long long)total, dirs,
+                (unsigned long long)fre * fs->csize * 512);
+    fsx_list_free(&l);
+}
+
+static void c_type(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("type FILE\n");
+    char path[FSX_PATH];
+    fsx_join(cwd, argv[1], path);
+    FIL f;
+    FRESULT r = f_open(&f, path, FA_READ);
+    if (r != FR_OK) return err("Cannot open", path, r);
+    static char buf[1024];
+    char carry[4];
+    int nc = 0;
+    UINT n;
+    while (f_read(&f, buf + nc, sizeof buf - 1 - (UINT)nc, &n) == FR_OK && n) {
+        memcpy(buf, carry, (size_t)nc);
+        int len = nc + (int)n;
+        /* keep a code point cut at the end of the block for the next one */
+        int cut = len;
+        while (cut > 0 && cut > len - 4 && ((uint8_t)buf[cut - 1] & 0xC0) == 0x80) cut--;
+        if (cut > 0 && (uint8_t)buf[cut - 1] >= 0xC0) cut--;
+        else cut = len;
+        nc = len - cut;
+        memcpy(carry, buf + cut, (size_t)nc);
+        buf[cut] = 0;
+        term_puts(buf);
+        if (stop_requested()) break;
+    }
+    f_close(&f);
+    term_putc('\n');
+}
+
+static bool sh_progress(void *c, const char *src, uint64_t done, uint64_t size) {
+    (void)c, (void)src, (void)done, (void)size;
+    return !stop_requested();
+}
+
+static void c_copy(int argc, char **argv, char *cwd, bool move) {
+    if (argc < 3) return term_printf("%s SRC DST\n", move ? "move" : "copy");
+    char s[FSX_PATH], d[FSX_PATH];
+    fsx_join(cwd, argv[1], s);
+    fsx_join(cwd, argv[2], d);
+    if (fsx_is_dir(d)) {
+        char t[FSX_PATH];
+        fsx_join(d, fsx_name(s), t);
+        strcpy(d, t);
+    }
+    fsx_op_t op = {.progress = sh_progress, .overwrite_all = true};
+    const FRESULT r = move ? fsx_move(&op, s, d) : fsx_copy(&op, s, d);
+    if (r != FR_OK) return err(move ? "Cannot move" : "Cannot copy", s, r);
+    term_printf("%lu file(s), %llu bytes\n", (unsigned long)op.files, (unsigned long long)op.bytes);
+}
+
+static void c_del(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("del PATH...\n");
+    for (int i = 1; i < argc; i++) {
+        char p[FSX_PATH];
+        fsx_join(cwd, argv[i], p);
+        fsx_op_t op = {.progress = sh_progress};
+        const FRESULT r = fsx_delete(&op, p);
+        if (r != FR_OK) err("Cannot delete", p, r);
+    }
+}
+
+static void c_md(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("md DIR\n");
+    char p[FSX_PATH];
+    fsx_join(cwd, argv[1], p);
+    const FRESULT r = f_mkdir(p);
+    if (r != FR_OK) err("Cannot create", p, r);
+}
+
+static void c_rd(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("rd DIR\n");
+    char p[FSX_PATH];
+    fsx_join(cwd, argv[1], p);
+    const FRESULT r = f_unlink(p);
+    if (r != FR_OK) err("Cannot remove (is it empty?)", p, r);
+}
+
+static void c_mem(int argc, char **argv, char *cwd) {
+    (void)argc, (void)argv, (void)cwd;
+    term_printf("SRAM free %u KB, PSRAM %u KB\n", (unsigned)(frank_sram_free() / 1024), (unsigned)(frank_psram_size() / 1024));
+    frank_heap_report();
+}
+
+static void c_ver(int argc, char **argv, char *cwd) {
+    (void)argc, (void)argv, (void)cwd;
+    term_printf("frank-dev %s, built " __DATE__ "\nScreen %dx%d cells, font Terminus 8x16 (%d glyphs)\n", FW_VERSION, vid_cols(),
+                vid_rows(), vid_glyph_count());
+}
+
+static void c_date(int argc, char **argv, char *cwd, bool is_time) {
+    (void)cwd;
+    frank_rtc_time_t t;
+    const bool ok = clock_now(&t);
+    if (argc > 1) {
+        unsigned a, b, c = 0;
+        const int n = sscanf(argv[1], is_time ? "%u:%u:%u" : "%u-%u-%u", &a, &b, &c);
+        if (n < (is_time ? 2 : 3)) return term_puts(is_time ? "time hh:mm[:ss]\n" : "date YYYY-MM-DD\n");
+        if (!ok) t = (frank_rtc_time_t){2026, 1, 1, 0, 0, 0};
+        if (is_time) t.hour = (uint8_t)a, t.min = (uint8_t)b, t.sec = (uint8_t)c;
+        else t.year = (uint16_t)a, t.mon = (uint8_t)b, t.day = (uint8_t)c;
+        if (!clock_set(&t)) return term_puts("The clock did not take it (no clock, or not a real date)\n");
+    } else if (!ok) {
+        return term_printf("The clock (%s) is not set: date YYYY-MM-DD, time hh:mm\n", clock_chip());
+    }
+    clock_now(&t);
+    term_printf("%04u-%02u-%02u %02u:%02u:%02u\n", t.year, t.mon, t.day, t.hour, t.min, t.sec);
+}
+
+static void c_mode(int argc, char **argv, char *cwd) {
+    (void)cwd;
+    if (argc < 2) return term_printf("%s\n", vid_res() == VID_800x600 ? "800x600" : "640x480");
+    sys_request_res(atoi(argv[1]) == 800 ? VID_800x600 : VID_640x480);
+}
+
+static void c_view(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("view FILE\n");
+    char p[FSX_PATH];
+    fsx_join(cwd, argv[1], p);
+    cmdr_view(p);
+}
+
+/* after a program: what it returned and took, until a key (its output stays) */
+static void after_run(const char *what, int r, uint32_t us) {
+    term_attr(0x08);
+    term_printf("\n[%s: %d, %lu.%03lu s, %u KB]  press a key", what, r, (unsigned long)(us / 1000000),
+                (unsigned long)(us / 1000 % 1000), cc_last_peak() / 1024);
+    term_attr(0x07);
+    kbd_key_t k;
+    while (kbd_get(&k)) {}       /* the keys the program left (its Ctrl+C) are not the answer */
+    kbd_break();
+    sys_key(&k, -1);
+    term_putc('\n');
+}
+
+static void c_run(int argc, char **argv, char *cwd) {
+    if (argc < 2) return term_puts("run FILE [args]: a C source, a project (.rsp), a Lua script, an object\n");
+    char path[FSX_PATH];
+    fsx_join(cwd, argv[1], path);
+    if (!fsx_exists(path)) return err("No such file", path, FR_NO_FILE);
+    /* a C source is compiled; an object (TinyCC's -o, or gcc's -c and ld -r on a PC) is linked:
+     * TinyCC does both, binding the program to the firmware by name */
+    const char *d = strrchr(argv[1], '.');
+    if (d && !strcasecmp(d, ".lua")) {          /* a Lua script */
+        argv[1] = path;
+        const uint32_t t0 = time_us_32();
+        const int r = lua_run(cwd, argc - 1, argv + 1);
+        return after_run("exit", r, time_us_32() - t0);
+    }
+    if (d && !strcasecmp(d, ".rsp")) {          /* a project: its sources, compiled together */
+        const uint32_t t0 = time_us_32();
+        char dir[FSX_PATH];
+        strcpy(dir, path);
+        fsx_parent(dir);
+        const int r = cc_run_project(dir, path, argc - 2, argv + 2);
+        return after_run("exit", r, time_us_32() - t0);
+    }
+    if (!d || (strcasecmp(d, ".c") && strcasecmp(d, ".elf") && strcasecmp(d, ".o")))
+        return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua) or an object (.elf, .o)\n", argv[1]);
+    argv[1] = path;
+    const uint32_t t0 = time_us_32();
+    const int r = cc_run(cwd, argc - 1, argv + 1);
+    after_run("exit", r, time_us_32() - t0);
+}
+
+static void c_tcc(int argc, char **argv, char *cwd) {
+    argv[0] = "tcc";
+    const uint32_t t0 = time_us_32();
+    const int r = cc_tcc(cwd, argc, argv);
+    if (r) term_printf("tcc: %d\n", r);
+    (void)t0;
+}
+
+static void c_gcc(int argc, char **argv, char *cwd) {
+    argv[0] = "gcc";
+    cc_gcc(cwd, argc, argv);
+}
+
+/* net [scan | join SSID PASSWORD | off | dns HOST | get URL [FILE]] */
+static void c_net(int argc, char **argv, char *cwd) {
+    const char *op = argc > 1 ? argv[1] : "";
+    if (!*op) {
+        net_status_t s;
+        net_status(&s);
+        term_printf("network: %s", net_state_text());
+        if (s.version[0]) term_printf(" (%s)", s.version);
+        if (s.wifi) term_printf("\n%s, %s, %d dBm", s.ssid, s.ip, s.rssi);
+        term_putc('\n');
+        return;
+    }
+    if (!strcmp(op, "scan")) {
+        static char out[2048] FRANK_PSRAM_BSS;
+        if (net_scan(out, sizeof out)) return term_printf("net: %s\n", net_error());
+        term_puts("network                          dBm  enc  channel\n");
+        for (char *l = strtok(out, "\n"); l; l = strtok(NULL, "\n")) {
+            char *f[4] = {l, "", "", ""};
+            for (int k = 1; k < 4; k++) {
+                char *c = strrchr(l, ',');      /* the SSID may hold commas: fields from the right */
+                if (!c) break;
+                *c = 0;
+                f[4 - k] = c + 1;
+            }
+            term_printf("%-32s %4s %4s %4s\n", f[0], f[1], f[2], f[3]);
+        }
+        return;
+    }
+    if (!strcmp(op, "join")) {
+        if (argc < 3) return term_puts("net join SSID [PASSWORD]\n");
+        term_printf("joining %s...\n", argv[2]);
+        if (net_join(argv[2], argc > 3 ? argv[3] : "")) return term_printf("net: %s\n", net_error());
+        net_status_t s;
+        net_cached(&s);
+        term_printf("online: %s\n", s.ip);
+        snprintf(cfg.wifi_ssid, sizeof cfg.wifi_ssid, "%s", argv[2]);      /* joined at boot from now on */
+        snprintf(cfg.wifi_pass, sizeof cfg.wifi_pass, "%s", argc > 3 ? argv[3] : "");
+        config_save();
+        return;
+    }
+    if (!strcmp(op, "off")) {
+        net_quit();
+        cfg.wifi_ssid[0] = cfg.wifi_pass[0] = 0;
+        config_save();
+        return term_puts("offline (and not joined at boot)\n");
+    }
+    if (!strcmp(op, "dns") && argc > 2) {
+        char ip[16];
+        if (net_resolve(argv[2], ip)) return term_printf("net: %s\n", net_error());
+        return term_printf("%s: %s\n", argv[2], ip);
+    }
+    if (!strcmp(op, "get") && argc > 2) {
+        const int cap = 256 * 1024;
+        char *buf = frank_psram_malloc((size_t)cap);
+        if (!buf) return term_puts("net: no memory\n");
+        int status = 0;
+        /* the programs' fk_http_get, by name: one HTTP client */
+        typedef int (*get_fn)(const char *, void *, int, int *);
+        const get_fn get = (get_fn)exports_lookup("fk_http_get");
+        const int n = get ? get(argv[2], buf, cap, &status) : -1;
+        if (n < 0) {
+            term_printf("net: %s\n", net_error()[0] ? net_error() : "no reply");
+        } else if (argc > 3) {
+            char path[FSX_PATH];
+            fsx_join(cwd, argv[3], path);
+            FIL f;
+            UINT w = 0;
+            if (f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) f_write(&f, buf, (UINT)n, &w), f_close(&f);
+            term_printf("HTTP %d: %d bytes to %s\n", status, (int)w, argv[3]);
+        } else {
+            term_printf("HTTP %d, %d bytes\n", status, n);
+            const int show = n < 1500 ? n : 1500;
+            for (int j = 0; j < show; j++) term_putc((uint8_t)buf[j] < 0x80 ? (uint8_t)buf[j] : '?');
+            if (show < n) term_puts("\n...");
+            term_putc('\n');
+        }
+        free(buf);
+        return;
+    }
+    term_puts("net [scan | join SSID PASSWORD | off | dns HOST | get URL [FILE]]\n");
+}
+
+void sh_exec(const char *line, char *cwd) {
+    char buf[1024];
+    strncpy(buf, line, sizeof buf - 1);
+    buf[sizeof buf - 1] = 0;
+    char *argv[MAXARG];
+    const int argc = split(buf, argv);
+    if (!argc) return;
+    char *c = argv[0];
+    for (char *p = c; *p; p++)
+        if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
+    /* "c:" alone, and "cd.." */
+    if (!strcmp(c, "c:")) return;
+    if (!strncmp(c, "cd", 2) && (c[2] == '.' || c[2] == '\\' || c[2] == '/')) {
+        char *a[2] = {"cd", c + 2};
+        return c_cd(2, a, cwd);
+    }
+    if (!strcmp(c, "help") || !strcmp(c, "?")) c_help(argc, argv, cwd);
+    else if (!strcmp(c, "cd") || !strcmp(c, "chdir")) c_cd(argc, argv, cwd);
+    else if (!strcmp(c, "dir") || !strcmp(c, "ls")) c_dir(argc, argv, cwd);
+    else if (!strcmp(c, "type") || !strcmp(c, "cat")) c_type(argc, argv, cwd);
+    else if (!strcmp(c, "copy") || !strcmp(c, "cp")) c_copy(argc, argv, cwd, false);
+    else if (!strcmp(c, "move") || !strcmp(c, "mv") || !strcmp(c, "ren") || !strcmp(c, "rename")) c_copy(argc, argv, cwd, true);
+    else if (!strcmp(c, "del") || !strcmp(c, "rm") || !strcmp(c, "erase")) c_del(argc, argv, cwd);
+    else if (!strcmp(c, "md") || !strcmp(c, "mkdir")) c_md(argc, argv, cwd);
+    else if (!strcmp(c, "rd") || !strcmp(c, "rmdir")) c_rd(argc, argv, cwd);
+    else if (!strcmp(c, "cls") || !strcmp(c, "clear")) term_clear();
+    else if (!strcmp(c, "mem")) c_mem(argc, argv, cwd);
+    else if (!strcmp(c, "ver")) c_ver(argc, argv, cwd);
+    else if (!strcmp(c, "date")) c_date(argc, argv, cwd, false);
+    else if (!strcmp(c, "time")) c_date(argc, argv, cwd, true);
+    else if (!strcmp(c, "mode")) c_mode(argc, argv, cwd);
+    else if (!strcmp(c, "view")) c_view(argc, argv, cwd);
+    else if (!strcmp(c, "run")) c_run(argc, argv, cwd);
+    else if (!strcmp(c, "tcc")) c_tcc(argc, argv, cwd);
+    else if (!strcmp(c, "gcc")) c_gcc(argc, argv, cwd);
+    else if (!strcmp(c, "net")) c_net(argc, argv, cwd);
+    else if (!strcmp(c, "font")) {             /* font [vga | terminus] */
+        if (argc > 1) {
+            const int f = !strcasecmp(argv[1], "terminus") ? VID_FONT_TERMINUS : VID_FONT_VGA;
+            vid_set_font(f);
+            cfg.font = f;
+            config_save();
+        }
+        term_printf("font: %s\n", vid_font() == VID_FONT_TERMINUS ? "terminus (smooth)" : "vga (frank-linux)");
+    }
+    else if (!strcmp(c, "lua")) {
+        if (argc > 1) {                          /* lua file.lua args: as run */
+            char *a[MAXARG + 1];
+            a[0] = "run";
+            for (int j = 1; j < argc && j < MAXARG; j++) a[j] = argv[j];
+            return c_run(argc, a, cwd);
+        }
+        const uint32_t t0 = time_us_32();
+        const int r = lua_run(cwd, 0, NULL);
+        after_run("lua", r, time_us_32() - t0);
+    }
+    else if (!strcmp(c, "echo")) {
+        for (int i = 1; i < argc; i++) term_printf("%s%s", argv[i], i + 1 < argc ? " " : "");
+        term_putc('\n');
+    } else if (!strcmp(c, "restart") || !strcmp(c, "reboot")) frank_reboot_clean(false);
+    else if (!strcmp(c, "bootsel")) frank_reboot_clean(true);
+    else {
+        /* a program by its name: name.c, name.elf in the directory */
+        char p[FSX_PATH];
+        const char *ext[] = {"", ".elf", ".c", ".rsp", ".lua"};
+        for (unsigned i = 0; i < 5; i++) {
+            char n[FSX_PATH];
+            snprintf(n, sizeof n, "%s%s", argv[0], ext[i]);
+            fsx_join(cwd, n, p);
+            const char *d = strrchr(n, '.');
+            if (d && fsx_exists(p) && !fsx_is_dir(p) &&
+                (!strcasecmp(d, ".elf") || !strcasecmp(d, ".c") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua"))) {
+                char *a[MAXARG + 1];
+                a[0] = "run";
+                a[1] = n;
+                for (int j = 1; j < argc && j < MAXARG - 1; j++) a[j + 1] = argv[j];
+                return c_run(argc + 1, a, cwd);
+            }
+        }
+        term_puts("Bad command or file name\n");
+    }
+}

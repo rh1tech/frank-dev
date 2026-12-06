@@ -1,0 +1,166 @@
+# frank-dev
+
+A C workstation for the FRANK RP2350 boards. It starts into a two-panel file
+manager in the manner of Volkov Commander, with a Turbo Pascal–style IDE, two
+C compilers that run on the board itself (TinyCC, and gcc 2.95.3 optimising
+for Thumb), Lua 5.4, and one C API to the whole board: the text screen and
+graphics modes, sound, keys, the mouse and pads, the clock, the network and
+the expansion header. Built on [frank-sdk](https://github.com/rh1tech/frank-sdk);
+developed on the FRANK PGA (RP2350B, 8 MB PSRAM).
+
+What it can do, from the card:
+
+- browse, view, copy, move and delete files; a command line with a small shell
+- edit C and Lua in the IDE and run them with Ctrl+F9 (TinyCC compiles in a
+  fraction of a second)
+- `gcc @doom.gcc`: build DOOM (89 files) or Prince of Persia on the board,
+  with an optimising compiler, and play them
+- run programs built on a PC (`tools/fkcc`), at full speed
+- talk to the Internet through the ESP-01 (Wi-Fi, DNS, TCP, TLS, UDP, HTTP)
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/usage.md](docs/usage.md) | the commander, the shell, the IDE, projects, Lua, the network, the settings, the keys |
+| [docs/programming.md](docs/programming.md) | writing programs: TinyCC and gcc on the board, programs built on a PC, the C library, the limits |
+| [docs/api.md](docs/api.md) | `<fk.h>` in full, for C and for Lua |
+| [docs/console.md](docs/console.md) | the development console and the bench tools |
+| [examples/README.md](examples/README.md) | games (Tetris to DOOM), demos, Lua scripts, utilities |
+
+## Installing
+
+1. Flash the firmware: hold BOOTSEL, plug the board in and copy
+   `m2_frank-dev.uf2` to the drive it shows (or `picotool load -x`).
+2. Put the examples and the compiler on a FAT microSD card: `tools/card.sh`
+   with the board connected copies them under `/frankdev` (the examples,
+   DOOM's and Prince's sources, gcc's `cc1.elf` in `/frankdev/gcc`).
+   Game data is not included: DOOM wants a WAD in `/idtech1`, Prince of
+   Persia its files in `/prince` ([examples/prince](examples/prince/README.md)).
+3. Boot. The commander opens on the card; F1 lists the keys, `HELP` the
+   commands.
+
+Two builds: the development build has the USB port as a console (and a PS/2
+keyboard); the release build (`-uart`) takes USB keyboards and mice and has
+the console on the UART.
+
+## Building
+
+```
+git clone --recursive https://github.com/rh1tech/frank-dev
+./build.sh M2          # build-m2/m2_frank-dev.uf2 (the development build)
+./build.sh M2 -uart    # build-m2-uart: the release build, USB keyboards
+./build.sh HOST        # the desktop build (SDL2) and the unit tests
+tools/gcc295/build.sh  # build-gcc295/cc1.elf: gcc 2.95.3's compiler for the card
+./release.sh 0.08      # release images for every board
+```
+
+It needs the Pico SDK (`PICO_SDK_PATH`, default `~/pico/pico-sdk`), the Arm GNU
+toolchain and CMake with Ninja. `./flash.sh PGA` flashes the board named in
+`~/.config/frank/bench.yaml` through the firmware's console, with no button.
+
+## How it works
+
+Core 1 draws the screen: the text mode renders 80x30 (640x480) or 100x37
+(800x600) cells of 8x16 glyphs, UTF-8 throughout, in two fonts; graphics modes
+come from a frame buffer in SRAM or, for the big ones, PSRAM, which core 1
+copies ahead of the beam into a line cache. Core 0 runs everything else: the
+commander, the IDE, the compilers and the programs.
+
+A program is TinyCC's output (compiled in memory and run) or a relocatable
+ELF object (`.elf`) linked when it is run; either way it binds to the firmware
+by name, through one export table, so programs keep working across firmware
+updates. A run is a scope: its heap, its open files, its pins and sockets, its
+screen are all given back when it ends (`exit()`, Ctrl+C). A timer interrupt
+stops even a loop that never calls the firmware; a fault restarts the board.
+
+gcc 2.95.3's compiler proper (`cc1`) is itself such a program, 1.4 MB, on the
+card. The `gcc` command preprocesses with TinyCC, runs `cc1` on a 256 KB stack
+in PSRAM, assembles with fkas (a Thumb-1 assembler in the firmware, byte for
+byte GNU as on gcc's output) and links with TinyCC. Its code runs about 85%
+as fast as today's gcc's at `-O2` (DOOM's timedemo: 43 frames a second
+against 50); gcc 2.95 was taught C99's declarations, unnamed struct and union
+members and `#pragma pack` on the way
+([third_party/gcc-2.95.3/PATCHES.md](third_party/gcc-2.95.3/PATCHES.md)).
+
+## Development and testing
+
+The development build's USB console speaks frank-sdk's protocol: `~BOOT~`
+restarts into BOOTSEL (`flash.sh` uses it), `~C name args~` runs a command:
+`screen` dumps the text screen, `key` and `type` drive the keyboard, `put` and
+`get` move files, `prog` shows a running program for a debugger
+([docs/console.md](docs/console.md)). `tools/ui.py` drives the commander and
+the IDE from a script and grabs HDMI frames.
+
+`./build.sh HOST` builds the commander, the IDE and Lua for the desktop (SDL2,
+a directory as the card) and runs `tests/tests.c`: the editor's document, the
+highlighter, UTF-8, the settings. `tests/fkas/compare.sh` checks fkas against
+GNU as, byte for byte. `tools/check-attribution.sh` (hooks in `.githooks`,
+`tools/install-hooks.sh`) keeps commit messages clean.
+
+## Credits
+
+The firmware
+- **Mikhail Matveev** ([rh1.tech](https://rh1.tech), xtreme@rh1.tech): frank-dev:
+  the commander, the IDE, the shell, the API and the run-time, the video and
+  input layers, the network, the gcc 2.95.3 port to the board and its changes
+  (C99 declarations, unnamed members, the ABI), fkas, the DOOM and Prince of
+  Persia ports and the examples. Sister projects:
+  [frank-sdk](https://github.com/rh1tech/frank-sdk),
+  [frank-diablo](https://github.com/rh1tech/frank-diablo),
+  [frank-quake2](https://github.com/rh1tech/frank-quake2).
+
+Compilers and languages
+- **Fabrice Bellard** and the TinyCC contributors:
+  [TinyCC](https://bellard.org/tcc/) 0.9.27; **Erlend J. Sveen**: its Thumb-2
+  code generator; **DnCraptor**: [pico-mm](https://github.com/DnCraptor/pico-mm)
+  (a fork of PicoMite), where this TinyCC and the design of its host on the
+  RP2350 come from
+- **The Free Software Foundation** and the GCC contributors:
+  [GCC](https://gcc.gnu.org) 2.95.3
+- **Roberto Ierusalimschy, Waldemar Celes, Luiz Henrique de Figueiredo**
+  (PUC-Rio): [Lua](https://www.lua.org) 5.4
+
+Fonts
+- **Dimitar Zhekov**: [Terminus](https://terminus-font.sourceforge.net)
+- **Carrois Apostrophe and Mozilla**: Fira Mono
+- the IBM VGA glyphs as [frank-linux](https://github.com/rh1tech/frank-linux)'s
+  console has them
+
+Board code
+- [frank-sdk](https://github.com/rh1tech/frank-sdk): the board files, clocks,
+  PSRAM, the console, recovery, HDMI and its sound, I2S, the microSD, PS/2 and
+  USB input, the RTC; its own credits are in its README
+- **Raspberry Pi Ltd**: the [Pico SDK](https://github.com/raspberrypi/pico-sdk)
+- frank-ecat (the console's commands), frank-dos (the card uploads),
+  frank-test (the ESP-01's UART), frank-netcard (the network module's firmware)
+
+The examples
+- DOOM: **id Software**, **Simon Howard** and the
+  [Chocolate Doom](https://www.chocolate-doom.org) contributors, **ozkl**
+  ([doomgeneric](https://github.com/ozkl/doomgeneric)); the OPL music:
+  **Mitsutaka Okazaki** ([emu8950](https://github.com/digital-sound-antiques/emu8950))
+  and **Graham Sanderson** ([rp2040-doom](https://github.com/kilograham/rp2040-doom))
+- Prince of Persia: **Jordan Mechner**; **David Nagy (NagyD)** and the
+  [SDLPoP](https://github.com/NagyD/SDLPoP) contributors; frank-prince's board
+  port ([frank-prince](https://github.com/rh1tech/frank-prince)); **Sean
+  Barrett**: stb_image and stb_vorbis
+- The ZX Spectrum: **Marat Fayzullin** (the Z80 core), **Andre Weissflog**
+  ([chips](https://github.com/floooh/chips)), FRANK OS (the Thumb-2 dispatcher)
+
+## Licences
+
+- frank-dev's own code is **GPL-3.0-or-later** (`LICENSE`).
+- `third_party/tcc`: TinyCC, **LGPL-2.1-or-later** (`third_party/tcc/COPYING`);
+  what changed: `third_party/tcc/PATCHES.md`.
+- `third_party/gcc-2.95.3`: gcc's compiler proper, **GPL-2.0-or-later**
+  (`third_party/gcc-2.95.3/COPYING`), run as a program from the card; what
+  changed: `third_party/gcc-2.95.3/PATCHES.md`. `tools/gcc295` (its port) is
+  GPL-2.0-or-later too.
+- `third_party/lua`: Lua 5.4, **MIT**.
+- `fonts/`: Terminus and Fira Mono, **SIL Open Font License 1.1** (`fonts/OFL-*.txt`).
+- `frank-sdk` (the submodule): MIT; its third-party code keeps its own licences.
+- The examples keep their sources' licences: DOOM GPL-2.0-or-later
+  (`examples/doom/LICENSE`), Prince of Persia GPL-3.0-or-later, the ZX
+  Spectrum's parts as `examples/zxspectrum/README.md` lists them.
+- Game data (DOOM's WADs, Prince of Persia's files) is not included.

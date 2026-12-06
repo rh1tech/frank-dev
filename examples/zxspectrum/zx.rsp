@@ -1,0 +1,7 @@
+# The ZX Spectrum as a project for TinyCC on the board: open this file in the
+# IDE and press Ctrl+F9 (or set it as the primary file, Compile menu), or type
+# "run zx.rsp [game.tap]". F9 links it into zx.elf.
+# No ZXSPECTRUM: that is Z80.c's opcode fetch through r9, which TinyCC lacks.
+-DEXECZ80=1 -DLSB_FIRST=1
+main.c
+Z80.c

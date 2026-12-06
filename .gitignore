@@ -1,0 +1,11 @@
+build*/
+release/
+.DS_Store
+__pycache__/
+# local: the assistant's notes and the editor's and MCP's configuration
+CLAUDE.md
+.mcp.json
+.clangd
+examples/.clangd
+# built
+examples/doom/doom.elf
