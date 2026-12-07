@@ -18,6 +18,14 @@ What it can do, from the card:
 - run programs built on a PC (`tools/fkcc`), at full speed
 - talk to the Internet through the ESP-01 (Wi-Fi, DNS, TCP, TLS, UDP, HTTP)
 
+![The commander](screenshots/commander.png)
+![The IDE, with Tetris's source](screenshots/ide.png)
+![gcc 2.95.3 building a program on the board, and running it](screenshots/gcc.png)
+![Tetris, compiled and run from the IDE](screenshots/tetris.png)
+![The plasma demo, 320x240 in 256 colours](screenshots/plasma.png)
+![DOOM](screenshots/doom.png)
+![Prince of Persia, built on the board with gcc](screenshots/prince.png)
+
 ## Documentation
 
 | | |
