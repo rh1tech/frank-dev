@@ -29,3 +29,5 @@ extern bool sh_cwd_changed;
  * flash with a progress bar, started. Returns when it was not (refused,
  * cancelled, failed). */
 void cmdr_launch_uf2(const char *path);
+/* the same without asking first: a firmware just made, its launch already chosen (the IDE) */
+void cmdr_launch_uf2_now(const char *path);

@@ -23,6 +23,7 @@
 #include "fs/fsx.h"
 #include "hl.h"
 #include "lua/lua_run.h"
+#include "player/uf2.h"
 #include "pico/stdlib.h"
 #include "sys/settings.h"
 #include "sys/sys.h"
@@ -711,10 +712,17 @@ static bool current_c(edwin_t *w, char *dir) {
     return true;
 }
 
-/* kind: 0 run, 1 compile (.o), 2 make (.elf) */
+/* "Make firmware": the UF2's progress */
+static void uf2_progress(uint32_t done, uint32_t total, void *ctx) {
+    char l2[32];
+    snprintf(l2, sizeof l2, "%lu%%", (unsigned long)(total ? (uint64_t)done * 100 / total : 0));
+    ui_progress_show(ctx, "Writing the firmware...", l2, total ? (int)((uint64_t)done * 1000 / total) : 0);
+}
+
+/* kind: 0 run, 1 compile (.o), 2 make (.elf), 3 make firmware (.uf2: src/player) */
 static void build(int kind) {
     edwin_t *w = A();
-    if (w && w->doc->path[0] && is_lua(w->doc->path)) {
+    if (w && w->doc->path[0] && is_lua(w->doc->path) && kind != 3) {
         if (!save_all()) return;
         if (kind == 2) {
             ui_msg(&UI_DIALOG, "Make", "A Lua script runs as it is: Ctrl+F9.", "OK");
@@ -726,8 +734,9 @@ static void build(int kind) {
     char dir[FSX_PATH], path[FSX_PATH], out[FSX_PATH];
     /* the project: the window's own .rsp, or the primary file (not for Alt+F9: one file) */
     const char *rsp = NULL;
+    const bool lua_uf2 = kind == 3 && w && w->doc->path[0] && is_lua(w->doc->path);   /* the Lua player's */
     if (w && w->doc->path[0] && is_rsp(w->doc->path)) rsp = w->doc->path;
-    else if (project[0] && kind != 1) rsp = project;
+    else if (project[0] && kind != 1 && !lua_uf2) rsp = project;
     if (!save_all()) return;
     if (rsp) {
         if (kind == 1) {
@@ -737,12 +746,18 @@ static void build(int kind) {
         strcpy(path, rsp);
         strcpy(dir, rsp);
         fsx_parent(dir);
+    } else if (lua_uf2) {
+        strcpy(path, w->doc->path);
+        strcpy(dir, path);
+        fsx_parent(dir);
     } else {
         if (!current_c(w, dir)) return;
         strcpy(path, w->doc->path);
     }
     strcpy(out, path);
-    strcpy(strrchr(out, '.'), kind == 1 ? ".o" : ".elf");
+    strcpy(strrchr(out, '.'), kind == 1 ? ".o" : kind == 3 ? ".uf2" : ".elf");
+    const char *uf2_why = NULL;
+    char uf2_info[200] = "";
     show_msgs = false;
     nmsg = 0;
     cc_capture_begin(capbuf, sizeof capbuf);
@@ -760,6 +775,13 @@ static void build(int kind) {
         cc_on_start(user_screen_on);
         r = rsp ? cc_run_project(dir, path, argc - 1, argv + 1) : cc_run(dir, argc, argv);
         cc_on_start(NULL);
+    } else if (kind == 3) {
+        ui_progress_t pg;
+        ui_progress_open(&pg, "Make firmware");
+        ui_progress_show(&pg, "Compiling...", fsx_name(path), 0);
+        uf2_why = uf2_make(path, out, uf2_progress, &pg, uf2_info, sizeof uf2_info);
+        ui_progress_close(&pg);
+        r = uf2_why ? 1 : 0;
     } else if (rsp) {
         r = cc_make_project(dir, path, out);
     } else {
@@ -784,6 +806,22 @@ static void build(int kind) {
         show_msgs = true;
         for (int i = 0; i < nwin; i++) fit(wins[i]);
         goto_msg(0);
+    } else if (kind == 3) {
+        FILINFO fi;
+        char m[FSX_PATH + 160];
+        if (uf2_why) {
+            ui_msg(&UI_ERROR, "Make firmware", uf2_why, "OK");
+        } else {
+            snprintf(m, sizeof m,
+                     "%s: %lu KB, a firmware of its own%s%s.\n\n"
+                     "Launch writes it into the flash and starts it; frank-dev\n"
+                     "stays, and a key in its countdown at power-on brings it back.",
+                     fsx_name(out), f_stat(out, &fi) == FR_OK ? (unsigned long)(fi.fsize / 1024) : 0ul,
+                     uf2_info[0] ? "\nwith " : "", uf2_info);
+            if (ui_msg(&UI_DIALOG, "Make firmware", m, "Launch|OK") == 0) {
+                cmdr_launch_uf2_now(out);
+            }
+        }
     } else if (kind != 0) {
         FILINFO fi;
         char m[FSX_PATH + 64];
@@ -806,7 +844,7 @@ enum {
     C_NONE, C_NEW, C_OPEN, C_SAVE, C_SAVEAS, C_SAVEALL, C_CLOSE, C_EXIT,
     C_UNDO, C_REDO, C_CUT, C_COPY, C_PASTE, C_CLEAR, C_SELALL,
     C_FIND, C_REPLACE, C_AGAIN, C_GOTO,
-    C_RUN, C_ARGS, C_USER, C_COMPILE, C_MAKE, C_PRIMARY, C_NOPRIMARY, C_NEXTMSG, C_PREVMSG, C_MSGS,
+    C_RUN, C_ARGS, C_USER, C_COMPILE, C_MAKE, C_UF2, C_PRIMARY, C_NOPRIMARY, C_NEXTMSG, C_PREVMSG, C_MSGS,
     C_TABS, C_TABCHAR, C_INDENT, C_RES,
     C_TILE, C_CASCADE, C_ZOOM, C_NEXT, C_PREV, C_LIST, C_CLOSEWIN,
     C_KEYS, C_ABOUT,
@@ -817,7 +855,7 @@ static const char *const menu_items[NMENU] = {
     "~Undo\tCtrl+Z|~Redo\tCtrl+Sh+Z|-|Cu~t\tCtrl+X|~Copy\tCtrl+C|~Paste\tCtrl+V|C~lear\tDel|-|Select ~all\tCtrl+A",
     "~Find...\tCtrl+F|~Replace...\tCtrl+H|~Search again\tCtrl+L|-|~Go to line...\tCtrl+G",
     "~Run\tCtrl+F9|~Arguments...|~User screen\tAlt+F5",
-    "~Compile\tAlt+F9|~Make\tF9|-|P~rimary file...|C~lear primary file|-|~Next message\tAlt+F8|~Previous message\tAlt+F7|~Messages on/off",
+    "~Compile\tAlt+F9|~Make\tF9|Make ~firmware (UF2)|-|P~rimary file...|C~lear primary file|-|~Next message\tAlt+F8|~Previous message\tAlt+F7|~Messages on/off",
     "~Tab size...|Tab ~character on/off|Auto ~indent on/off|-|~Screen 640x480/800x600",
     "~Tile|C~ascade|-|~Zoom\tF5|~Next\tF6|~Previous\tSh+F6|~List...\tAlt+0|-|~Close\tAlt+F3",
     "~Keys...\tF1|~About...",
@@ -827,7 +865,7 @@ static const int menu_cmds[NMENU][10] = {
     {C_UNDO, C_REDO, C_NONE, C_CUT, C_COPY, C_PASTE, C_CLEAR, C_NONE, C_SELALL},
     {C_FIND, C_REPLACE, C_AGAIN, C_NONE, C_GOTO},
     {C_RUN, C_ARGS, C_USER},
-    {C_COMPILE, C_MAKE, C_NONE, C_PRIMARY, C_NOPRIMARY, C_NONE, C_NEXTMSG, C_PREVMSG, C_MSGS},
+    {C_COMPILE, C_MAKE, C_UF2, C_NONE, C_PRIMARY, C_NOPRIMARY, C_NONE, C_NEXTMSG, C_PREVMSG, C_MSGS},
     {C_TABS, C_TABCHAR, C_INDENT, C_NONE, C_RES},
     {C_TILE, C_CASCADE, C_NONE, C_ZOOM, C_NEXT, C_PREV, C_LIST, C_NONE, C_CLOSEWIN},
     {C_KEYS, C_ABOUT},
@@ -908,6 +946,7 @@ static void command(int c) {
         case C_USER: show_user_screen(); break;
         case C_COMPILE: build(1); break;
         case C_MAKE: build(2); break;
+        case C_UF2: build(3); break;
         case C_PRIMARY: {
             char p[FSX_PATH];
             strcpy(p, project[0] ? project : start_dir);

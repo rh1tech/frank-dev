@@ -26,6 +26,9 @@ set(FRANK_DEV_SOURCES
     src/ui/setup.c
     src/sys/welcome.c
     src/sys/crash.c
+    src/sys/bench.c
+    src/player/uf2.c
+    src/player/inflate.c
     src/ide/doc.c
     src/ide/hl.c
     src/ide/ide.c

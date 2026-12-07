@@ -741,7 +741,7 @@ static void file_stamp(const char *path, unsigned long *size, unsigned long *sta
     if (f_stat(path, &fi) == FR_OK) *size = (unsigned long)fi.fsize, *stamp = (unsigned long)fi.fdate << 16 | fi.ftime;
 }
 
-void cmdr_launch_uf2(const char *path) {
+static void launch_uf2(const char *path, bool ask) {
     char d[FSX_PATH + 4], m[FSX_PATH + 320];
     fsx_display(path, d, sizeof d);
     if (!frank_launch_available()) {
@@ -782,7 +782,7 @@ void cmdr_launch_uf2(const char *path) {
                  "frank-dev stays: at every power-on it counts down 4 seconds\n"
                  "first, and a key there brings frank-dev back.",
                  fsx_name(path), (unsigned long)(info.bytes / 1024));
-    if (ui_msg(&UI_DIALOG, "Launch", m, "Launch|Cancel") != 0) return;
+    if (ask && ui_msg(&UI_DIALOG, "Launch", m, "Launch|Cancel") != 0) return;
     if (same) {
         cfg.launch_auto = true;
         config_save();
@@ -804,6 +804,9 @@ void cmdr_launch_uf2(const char *path) {
     config_save();
     frank_launch_boot();
 }
+
+void cmdr_launch_uf2(const char *path) { launch_uf2(path, true); }
+void cmdr_launch_uf2_now(const char *path) { launch_uf2(path, false); }
 
 static void open_current(void) {
     panel_t *p = &P[act];

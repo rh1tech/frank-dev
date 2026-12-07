@@ -52,6 +52,7 @@ The command line takes these, as do scripts of the console:
 | `run file [args]` | run a C source (compiled in memory by TinyCC), a project (`.rsp`), a Lua script or an object (`.elf`, `.o`) |
 | `tcc ...` | TinyCC's own command line (`tcc -c x.c`, `tcc -o x.elf a.c b.c`) |
 | `gcc ...` | gcc 2.95.3 ([programming.md](programming.md)) |
+| `uf2 file [-o x.uf2]` | a C source, a project, an object or a Lua script as a firmware of its own ([below](#a-program-as-a-firmware)) |
 | `lua [file]` | Lua: a script, or a prompt (`=expr` prints, Ctrl+Z leaves) |
 | `net [scan \| join SSID PASSWORD \| off \| dns HOST \| get URL [FILE]]` | the network |
 | `font [vga \| terminus]` | the screen's font |
@@ -99,6 +100,7 @@ windows, with C and Lua highlighting.
 | Ctrl+G | go to a line |
 | Ctrl+F9 | compile and run (C with TinyCC, or a Lua script); back after a key |
 | Alt+F9, F9 | compile to an `.o`, link to an `.elf` |
+| Compile, Make firmware (UF2) | the program as a firmware of its own, then launch it if you like |
 | Alt+F5 | the user screen |
 
 Compiler errors go to a Messages pane; Enter on one jumps to its line. The
@@ -196,6 +198,43 @@ forgets the launched firmware. A firmware that writes the flash near its top
 (frank-ecat's data at `0x10F00000`, frank-quake2's assets, frank-manul's and
 frank-test's settings) would overwrite frank-dev: `frank-kickstart/docs/FIRMWARE.md`
 lists which do.
+
+## A program as a firmware
+
+`uf2 game.c` on the command line, or Make firmware (UF2) in the IDE's Compile
+menu, turns a program into a firmware of its own, `game.uf2`, next to the
+source. It takes a C source, a project (`.rsp`), an object (`.elf`, `.o`,
+from TinyCC, gcc or `tools/fkcc`) or a Lua script, and is done in about a
+second.
+
+The UF2 is a player, a small firmware built with frank-dev, with the
+program after it. There are two: the C player, which links the program with
+TinyCC at every start, and the Lua player, which has Lua 5.4 and no TinyCC.
+Both have frank-dev's run time (the screen and graphics, sound, keys, the
+card, the network, Setup on Win+F12, the blue screen) and no commander, IDE
+or compilers. At every start a player shows the program's name for 3
+seconds, while USB keyboards and mice come up, then runs the program. Files
+are found in the directory the program was made in. When the program ends,
+Enter runs it again, and Esc returns to frank-dev or restarts the board.
+
+A Lua script takes its modules along. `uf2` follows every `require "name"`
+with a fixed name, in the script and in the modules it finds, and bundles
+each module found where `require` would look on the board: next to the
+script (`name.lua`, `name/init.lua`, dots as directories), then in
+`/frankdev/lua`. It lists what it took ("2 modules: util, game.board").
+Lua's own libraries and `fk` are built in; a module required by a name made
+at run time is not seen, and is looked for on the card then. Bundled
+modules come first: the card's copies are not needed. Errors name the
+module's file and line, as in frank-dev.
+
+frank-dev launches it like any other UF2 (`run game.uf2`, Enter on it); Esc
+at the end then brings frank-dev's commander back without the countdown, and
+the program still starts at the next power-on. Written with picotool or the
+BOOTSEL drive instead, it is the board's only firmware. A player takes
+about 650 KB of the flash; frank-dev carries both compressed, in 680 KB. The
+settings are frank-dev's (`settings.ini`), so the screen and the sound
+output are as frank-dev has them. `tools/mkuf2.py` does the same on a PC
+from an object, or moves a program in a UF2 onto a newer player.
 
 ## When it crashes
 

@@ -71,7 +71,15 @@ typedef struct {
 } hfd_t;
 static hfd_t fds[MAX_FD];
 
+/* one file in memory (the player's program, in the flash): cc_set_memfile */
+static tcc_rom_file_t memfile;
+
+void cc_set_memfile(const char *name, const void *data, unsigned size) {
+    memfile.name = name, memfile.data = data, memfile.size = size;
+}
+
 static const tcc_rom_file_t *rom_find(const char *path) {
+    if (memfile.name && !strcmp(path, memfile.name)) return &memfile;
     const size_t n = strlen(TCC_PM_ROM_INCLUDE);
     if (strncmp(path, TCC_PM_ROM_INCLUDE, n) || path[n] != '/') return NULL;
     for (unsigned i = 0; i < tcc_rom_count; i++)
@@ -85,7 +93,7 @@ int tcc_pm_open(const char *path, int flags, ...) {
     while (i < MAX_FD && fds[i].used) i++;
     if (i == MAX_FD) return -1;
     hfd_t *h = &fds[i];
-    if (!strncmp(path, "rom:", 4)) {
+    if (!strncmp(path, "rom:", 4) || (memfile.name && !strcmp(path, memfile.name))) {
         if ((flags & O_ACCMODE) != O_RDONLY || !(h->rf = rom_find(path))) return -1;
         h->rom = 1, h->pos = 0;
     } else {

@@ -28,6 +28,9 @@ int cc_make_project(const char *cwd, const char *rsp, const char *out);
 /* The tcc command line ("-c x.c", "-o x.elf a.c b.c", "-run x.c", "-v"...);
  * argv[0] is "tcc". Returns 0 on success. */
 int cc_tcc(const char *cwd, int argc, char **argv);
+/* A file TinyCC reads from memory: `name` opened (read-only) is data[size]
+ * (the player's program, an object in the flash: "app:/tetris.elf") */
+void cc_set_memfile(const char *name, const void *data, unsigned size);
 /* bytes the last compile-and-run took at most (the arena and the program) */
 unsigned cc_last_peak(void);
 

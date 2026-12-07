@@ -16,6 +16,9 @@ What it can do, from the card:
 - `gcc @doom.gcc`: build DOOM (89 files) or Prince of Persia on the board,
   with an optimising compiler, and play them
 - run programs built on a PC (`tools/fkcc`), at full speed
+- `uf2 game.c`, `uf2 game.lua`: make any program a firmware of its own (a Lua
+  script with its modules), launched from the commander or written with
+  picotool
 - talk to the Internet through the ESP-01 (Wi-Fi, DNS, TCP, TLS, UDP, HTTP)
 
 ![The commander](screenshots/commander.png)
@@ -90,6 +93,13 @@ as fast as today's gcc's at `-O2` (DOOM's timedemo: 43 frames a second
 against 50); gcc 2.95 was taught C99's declarations, unnamed struct and union
 members and `#pragma pack` on the way
 ([third_party/gcc-2.95.3/PATCHES.md](third_party/gcc-2.95.3/PATCHES.md)).
+
+`uf2` writes a program out as a firmware: a player (`src/player`), then the
+program after it. The players are 650 KB firmwares built alongside frank-dev
+with its run time and no commander, IDE or compilers: the C one with
+TinyCC's linker, which links the object at every start as `run` does, and
+the Lua one with Lua 5.4, which runs the script and the modules bundled with
+it. frank-dev keeps both in its flash, deflated (`src/player/inflate.c`).
 
 ## Development and testing
 

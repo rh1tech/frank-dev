@@ -18,6 +18,7 @@
 #include "cc/gcc295.h"
 #include "lua/lua_run.h"
 #include "net/net.h"
+#include "player/uf2.h"
 #include "sys/settings.h"
 #include "frank/platform.h"
 #include "fs/fsx.h"
@@ -76,6 +77,7 @@ static void c_help(int argc, char **argv, char *cwd) {
               "mode 640|800      the screen                 ver               the version\n"
               "run file [args]   run a .c, .rsp, .lua, .elf tcc ...           the C compiler's command line\n"
               "gcc [-O2] [-c] [-o x.elf] file...  gcc 2.95.3: .c, .s, .o into a program (run x.elf)\n"
+              "uf2 file [-o x.uf2]  a .c, .rsp, .elf, .lua as a firmware of its own (run x.uf2)\n"
               "lua [file]        Lua: a script, or a prompt edit [file]       the IDE\n"
               "net [scan|join|off|dns|get]  the network (net join SSID PASSWORD, net get URL [file])\n"
               "font [vga|terminus]  the screen's font\n"
@@ -316,6 +318,48 @@ static void c_tcc(int argc, char **argv, char *cwd) {
     (void)t0;
 }
 
+/* "uf2 x.c [-o y.uf2]": the program as a firmware of its own (src/player) */
+static void uf2_progress(uint32_t done, uint32_t total, void *ctx) {
+    (void)ctx;
+    static unsigned last = ~0u;
+    const unsigned pc = total ? (unsigned)((uint64_t)done * 100 / total) : 0;
+    if (pc == last && done) return;
+    last = pc;
+    term_printf("\ruf2: writing %u%%", pc);
+}
+
+static void c_uf2(int argc, char **argv, char *cwd) {
+    const char *src = NULL, *out = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-o") && i + 1 < argc) out = argv[++i];
+        else src = argv[i];
+    }
+    if (!src) return term_puts("uf2 file [-o out.uf2]: a .c, .rsp, .elf, .o or .lua as a firmware of its own (run out.uf2)\n");
+    char path[FSX_PATH], dst[FSX_PATH];
+    fsx_join(cwd, src, path);
+    if (!fsx_exists(path)) return err("No such file", path, FR_NO_FILE);
+    if (out) {
+        fsx_join(cwd, out, dst);
+    } else {
+        strcpy(dst, path);
+        char *d = strrchr(dst, '.');
+        if (d && d > strrchr(dst, '/')) *d = 0;
+        strcat(dst, ".uf2");
+    }
+    const uint32_t t0 = time_us_32();
+    char info[200];
+    const char *why = uf2_make(path, dst, uf2_progress, NULL, info, sizeof info);
+    if (why) return term_printf("\nuf2: %s\n", why);
+    if (info[0]) term_printf("\ruf2: %s\n", info);
+    FILINFO fi;
+    char d[FSX_PATH + 4];
+    fsx_display(dst, d, sizeof d);
+    term_printf("\ruf2: %s, %lu KB in %lu.%01lu s: run %s to launch it\n", d,
+                f_stat(dst, &fi) == FR_OK ? (unsigned long)(fi.fsize / 1024) : 0ul,
+                (unsigned long)((time_us_32() - t0) / 1000000), (unsigned long)((time_us_32() - t0) / 100000 % 10),
+                fsx_name(dst));
+}
+
 static void c_gcc(int argc, char **argv, char *cwd) {
     argv[0] = "gcc";
     cc_gcc(cwd, argc, argv);
@@ -455,6 +499,7 @@ void sh_exec(const char *line, char *cwd) {
     else if (!strcmp(c, "run")) c_run(argc, argv, cwd);
     else if (!strcmp(c, "tcc")) c_tcc(argc, argv, cwd);
     else if (!strcmp(c, "gcc")) c_gcc(argc, argv, cwd);
+    else if (!strcmp(c, "uf2")) c_uf2(argc, argv, cwd);
     else if (!strcmp(c, "net")) c_net(argc, argv, cwd);
     else if (!strcmp(c, "font")) {             /* font [vga | terminus] */
         if (argc > 1) {

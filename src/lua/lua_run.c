@@ -143,6 +143,62 @@ int lua_run(const char *cwd, int argc, char **argv) {
     return cc_run_native(cwd, lua_main, argc, argv);
 }
 
+/* ---- the Lua player: a script and its modules from memory ---- */
+
+static const lua_chunk_t *chunks;
+static int nchunks;
+
+/* package.preload's loader of module k (upvalue 1) */
+static int preload_loader(lua_State *L) {
+    const lua_chunk_t *c = &chunks[lua_tointeger(L, lua_upvalueindex(1))];
+    lua_pushfstring(L, "@%s", c->file);
+    const int r = luaL_loadbuffer(L, c->text, c->size, lua_tostring(L, -1));
+    lua_remove(L, -2);
+    if (r != LUA_OK) return lua_error(L);
+    lua_pushvalue(L, 1);                     /* the module's name, as require gives it */
+    lua_call(L, 1, 1);
+    return 1;
+}
+
+static int chunks_main(int argc, char **argv) {
+    (void)argc, (void)argv;
+    lua_State *L = new_state();
+    if (!L) {
+        pf_printf(pf_stderr(), "lua: not enough memory\n");
+        return 1;
+    }
+    lua_getfield(L, LUA_REGISTRYINDEX, LUA_PRELOAD_TABLE);
+    for (int k = 1; k < nchunks; k++) {
+        lua_pushinteger(L, k);
+        lua_pushcclosure(L, preload_loader, 1);
+        lua_setfield(L, -2, chunks[k].name);
+    }
+    lua_pop(L, 1);
+    lua_createtable(L, 0, 1);
+    lua_pushstring(L, chunks[0].name);
+    lua_rawseti(L, -2, 0);
+    lua_setglobal(L, "arg");
+    lua_pushfstring(L, "@%s", chunks[0].file);
+    int r = luaL_loadbuffer(L, chunks[0].text, chunks[0].size, lua_tostring(L, -1));
+    lua_remove(L, -2);
+    if (r == LUA_OK) r = call(L, 0, 0);
+    if (r != LUA_OK) {
+        keep_error(L);
+        pf_printf(pf_stderr(), "%s\n", last_error);
+        lua_close(L);
+        return 1;
+    }
+    lua_close(L);
+    return 0;
+}
+
+int lua_run_chunks(const char *cwd, const lua_chunk_t *c, int n) {
+    last_error[0] = 0;
+    chunks = c, nchunks = n;
+    char *argv[2] = {(char *)c[0].name, NULL};
+    return cc_run_native(cwd, chunks_main, 1, argv);
+}
+
 static int check_main(int argc, char **argv) {
     (void)argc;
     lua_State *L = lua_newstate(l_alloc, NULL);

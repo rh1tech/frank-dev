@@ -113,6 +113,9 @@ the firmware's: Cortex-M33, Thumb-2, FPU code with soft-float calls (`softfp`),
 `int`-sized enums. Assembly (`.S`) is fine. `examples/doom/build.sh` and
 `examples/prince/build.sh` are full ports built this way.
 
+`uf2 game.elf` on the board makes such a program, or any other, a firmware of
+its own ([usage.md](usage.md#a-program-as-a-firmware)).
+
 ## What a program has
 
 - **Memory**: `malloc` from PSRAM, several MB; a 64 KB stack in SRAM (gcc's

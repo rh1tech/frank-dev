@@ -60,3 +60,40 @@ frank_firmware(frank_dev NAME frank-dev)
 # a launcher: frank-dev in the top 2 MB of the flash, a UF2 run from the card
 # (frank/launch.h) written under it
 frank_linker_script(frank_dev LAUNCHER_KB 2048)
+
+# the players (src/player): the firmwares a program made on the board becomes
+# (uf2 x.c, uf2 x.lua). frank-dev's run time without the commander, the IDE
+# and gcc: the C player with TinyCC as the loader, the Lua player with Lua
+# 5.4 and no TinyCC. Their images are carried in frank-dev's flash, deflated
+# (tools/mkplayer.py, src/player/player_blob.S); their own outputs go to
+# player/, out of the way of flash.sh's *.uf2.
+set(FRANK_PLAYER_BASE ${FRANK_DEV_SOURCES})
+list(FILTER FRANK_PLAYER_BASE EXCLUDE REGEX "^src/(main\\.c|cmdr/|ide/|lua/|player/(uf2|inflate)\\.c|sys/welcome\\.c|cc/gcc295\\.c|cc/fkas\\.c)")
+set_source_files_properties(src/player/player.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
+function(frank_dev_player target name bin)
+    add_executable(${target} ${FRANK_PLAYER_BASE} src/player/player.c ${ARGN})
+    target_include_directories(${target} PRIVATE src src/cc third_party/lua)
+    target_compile_definitions(${target} PRIVATE FW_NAME="${name}" FW_VERSION="${FW_VERSION}" FRANK_PLAYER=1)
+    target_link_libraries(${target} frank_video frank_audio frank_storage frank_input frank_rtc hardware_i2c hardware_pwm)
+    pico_set_printf_implementation(${target} compiler)
+    set_target_properties(${target} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/player
+        ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/player)
+    frank_firmware(${target} NAME ${name})
+    add_custom_command(OUTPUT ${bin} ${bin}.z
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/mkplayer.py ${CMAKE_OBJCOPY} ${CMAKE_NM}
+            $<TARGET_FILE:${target}> ${bin}
+        DEPENDS ${target} ${CMAKE_CURRENT_LIST_DIR}/tools/mkplayer.py
+        VERBATIM)
+endfunction()
+set(PLAYER_C_BIN ${CMAKE_CURRENT_BINARY_DIR}/player/player-c.bin)
+set(PLAYER_LUA_BIN ${CMAKE_CURRENT_BINARY_DIR}/player/player-lua.bin)
+frank_dev_player(frank_player frank-player ${PLAYER_C_BIN} ${CC_ROM_C})
+target_link_libraries(frank_player frankdev_tcc)
+frank_dev_player(frank_player_lua frank-player-lua ${PLAYER_LUA_BIN} src/lua/lua_run.c src/lua/lfk.c)
+target_compile_definitions(frank_player_lua PRIVATE FRANK_PLAYER_LUA=1)
+target_link_libraries(frank_player_lua frankdev_lua)
+target_sources(frank_dev PRIVATE src/player/player_blob.S)
+set_source_files_properties(src/player/player_blob.S PROPERTIES
+    OBJECT_DEPENDS "${PLAYER_C_BIN}.z;${PLAYER_LUA_BIN}.z"
+    COMPILE_DEFINITIONS "PLAYER_C_Z=\"${PLAYER_C_BIN}.z\";PLAYER_LUA_Z=\"${PLAYER_LUA_BIN}.z\"")

@@ -25,10 +25,14 @@
 #include "frank/input.h"
 #include "frank/launch.h"
 #include "frank/storage.h"
+#ifndef FRANK_HOST
+#include "hardware/structs/watchdog.h"
+#endif
 #include "api/audio.h"
 #include "fs/fsx.h"
 #include "kbd/kbd.h"
 #include "net/net.h"
+#include "player/player.h"
 #include "sys/clock.h"
 #include "sys/settings.h"
 #include "term/term.h"
@@ -131,7 +135,22 @@ static bool screen_wait(int ms) {
 
 /* ---- screen one ---- */
 
-static bool launch_pending(void) { return frank_launch_installed() && cfg.launch_auto; }
+/* the player (src/player) left for frank-dev's commander: no countdown this
+ * time, the firmware still starts at the next power-on. Read once, cleared. */
+static bool back_asked(void) {
+#ifdef FRANK_HOST
+    return false;
+#else
+    static int back = -1;
+    if (back < 0) {
+        back = watchdog_hw->scratch[PLAYER_SCRATCH] == PLAYER_BACK;
+        if (back) watchdog_hw->scratch[PLAYER_SCRATCH] = 0;
+    }
+    return back;
+#endif
+}
+
+static bool launch_pending(void) { return frank_launch_installed() && cfg.launch_auto && !back_asked(); }
 
 void welcome_begin(void) {
     on = cfg.welcome || launch_pending();      /* the countdown shows on the first screen */

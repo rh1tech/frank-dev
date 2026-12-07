@@ -116,6 +116,7 @@ static bool c_switch(int dir) {
     return false;
 }
 
+#ifndef FRANK_PLAYER
 static void v_hidden(char *o, int c) { snprintf(o, (size_t)c, cfg.show_hidden ? "Shown" : "Hidden"); }
 static bool c_hidden(int dir) {
     (void)dir;
@@ -156,6 +157,7 @@ static bool c_welcome(int dir) {
     changed = true;
     return false;
 }
+#endif
 
 static void v_net(char *o, int c) {
     net_status_t s;
@@ -232,11 +234,13 @@ static const row_t rows[] = {
     {"Sound output", v_audio, c_audio, false},
     {"Volume", v_volume, c_volume, false},
     {"RU/EN keys", v_switch, c_switch, false},
+#ifndef FRANK_PLAYER /* the commander's, the editor's and the boot's: not the player's (src/player) */
     {"Hidden files", v_hidden, c_hidden, false},
     {"Tab width", v_tab, c_tab, false},
     {"Tab inserts", v_tabs, c_tabs, false},
     {"Autoindent", v_indent, c_indent, false},
     {"Boot screens", v_welcome, c_welcome, false},
+#endif
     {"Network", v_net, c_net, true},
     {"Clock", v_clock, c_clock, true},
     {"USB stick", v_usb, c_usb, true},
@@ -277,7 +281,7 @@ static void draw_all(int sel, bool info) {
         cv_fill(1, y, SHEET_W - 2, 1, 0x2500, A_SHEET);
         cv_put(SHEET_W - 1, y, 0x2562, A_SHEET);
         char s[64];
-        snprintf(s, sizeof s, "frank-dev " FW_VERSION ", frank-sdk " FRANK_SDK_VERSION);
+        snprintf(s, sizeof s, FW_NAME " " FW_VERSION ", frank-sdk " FRANK_SDK_VERSION);
         cv_puts(LABEL_X, y + 1, s, A_DIM);
         snprintf(s, sizeof s, "%d MHz, PSRAM %u MB, %u KB free", FRANK_CPU_MHZ, (unsigned)(frank_psram_size() >> 20),
                  (unsigned)(frank_sram_free() / 1024));
