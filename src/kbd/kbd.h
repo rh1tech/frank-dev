@@ -31,6 +31,7 @@ enum {
 #define KMOD_SHIFT 0x01
 #define KMOD_CTRL  0x02
 #define KMOD_ALT   0x04
+#define KMOD_GUI   0x08     /* the Windows / Command key */
 
 typedef struct {
     uint32_t code;
@@ -66,7 +67,18 @@ void kbd_flush(void);
 
 /* A key in, as if typed (console injection) */
 void kbd_push(uint32_t code, uint8_t mods);
-/* "f5", "c-s", "a-x", "s-up", "enter", "esc", "x": false when unknown */
+/* "f5", "c-s", "a-x", "s-up", "w-f12", "enter", "esc", "x": false when unknown */
 bool kbd_push_name(const char *name);
+
+/* Win+F12, the Setup hotkey: never queued as a key; fn runs instead, from
+ * the next kbd_get() or kbd_raw_get() of whoever reads keys, or from
+ * kbd_hotkey_run() (a running program's every call into the firmware), so
+ * always from the main loop between two operations, never from kbd_poll.
+ * Not again while it runs; the keys typed in it are gone when it ends. */
+void kbd_set_hotkey(void (*fn)(void));
+/* run fn if Win+F12 was pressed; true if it ran */
+bool kbd_hotkey_run(void);
+/* Win+F12 pressed (while fn runs: it asks to be closed); clears it */
+bool kbd_hotkey_take(void);
 /* A key's name for logs and the console (UTF-8) */
 const char *kbd_name(const kbd_key_t *k, char *buf, int n);

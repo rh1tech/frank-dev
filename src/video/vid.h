@@ -60,6 +60,12 @@ void vid_present(void);
 
 /* The glyph for a code point (0, the replacement, when the font lacks it) */
 uint16_t vid_glyph(uint32_t cp);
+/* Glyphs of the firmware's own, after the font's (a picture in cells: the
+ * logo): 16 rows of 8 pixels, 4-bit coverage, the left pixel lowest, as the
+ * font's. A cell shows one with VID_CELL(vid_user_glyph(i), attr). */
+#define VID_USER_GLYPHS 160
+uint16_t vid_user_glyph(int i);
+void vid_set_user_glyph(int i, const uint32_t rows[16]);
 /* A glyph's code point (screen dumps) */
 uint32_t vid_glyph_cp(uint16_t glyph);
 int vid_glyph_count(void);
@@ -98,6 +104,12 @@ typedef struct {
 bool vid_gfx_open(int w, int h, int bpp);
 void vid_gfx_close(void);           /* back to the text mode, cells as they were */
 const vid_gfx_t *vid_gfx(void);     /* NULL in the text mode */
+/* A crash: the text mode back at once, from any context (a fault handler on
+ * core 0; core 1 goes on showing). The graphics buffer is left as it is.
+ * False when core 1 is not showing anything yet (a crash early in the boot). */
+bool vid_crash_text(void);
+/* the buffer being shown (gfx.fb when not doubled); psram: it lives in PSRAM (pace the writes) */
+uint8_t *vid_gfx_shown(bool *psram);
 uint8_t *vid_gfx_double(void);      /* a second buffer to draw on; NULL: no memory */
 uint8_t *vid_gfx_flip(void);        /* show the drawn one at the next frame; the one to draw on now */
 void vid_gfx_palette(int i, uint32_t rgb);

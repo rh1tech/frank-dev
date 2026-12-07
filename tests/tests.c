@@ -1,7 +1,8 @@
 /*
  * frank-dev's host unit tests: the editor's document (src/ide/doc.c), the
- * highlighter (src/ide/hl.c), the UTF-8 helpers (src/util/text.c) and the
- * settings file (src/sys/settings.c), built for the desktop and run there:
+ * highlighter (src/ide/hl.c), the UTF-8 helpers (src/util/text.c), the
+ * settings file (src/sys/settings.c) and the paths (src/fs/fsx.c), built for
+ * the desktop and run there:
  *
  *   cmake -S host -B build-host && cmake --build build-host && build-host/frank_dev_tests
  *
@@ -16,6 +17,7 @@
 #include <unistd.h>
 
 #include "ff.h"
+#include "fs/fsx.h"
 #include "ide/doc.h"
 #include "ide/hl.h"
 #include "sys/settings.h"
@@ -23,7 +25,13 @@
 
 /* what the units take from the firmware */
 void *frank_psram_malloc(size_t n) { return malloc(n); }
+void *frank_sram_malloc(size_t n) { return malloc(n); }
+void frank_crumb(uint32_t stage, uint32_t arg) { (void)stage, (void)arg; }
 void sys_poll(void) {}
+static bool usb_mounted;        /* the stick, as the tests want it */
+bool frank_usb_disk_mounted(void) { return usb_mounted; }
+int frank_usb_disk_poll(void) { return 0; }
+void frank_usb_disk_eject(void) { usb_mounted = false; }
 extern const char *host_sd_root;
 
 static int fails, checks;
@@ -174,6 +182,88 @@ static void test_settings(void) {
     CHECK(cfg.tab == 16 && cfg.res == 640);
 }
 
+static void test_fsx(void) {
+    char p[FSX_PATH], d[FSX_PATH + 4];
+    /* joining: relative, absolute, "." and "..", both slashes */
+    fsx_join("/", "src", p);
+    CHECK(!strcmp(p, "/src"));
+    fsx_join("/src", "games/../tools/./x.c", p);
+    CHECK(!strcmp(p, "/src/tools/x.c"));
+    fsx_join("/src", "\\a\\b", p);
+    CHECK(!strcmp(p, "/a/b"));
+    fsx_join("/src", "..", p);
+    CHECK(!strcmp(p, "/"));
+    fsx_join("/", "..", p);
+    CHECK(!strcmp(p, "/"));
+    fsx_join("/src", "", p);
+    CHECK(!strcmp(p, "/src"));
+    /* drives: C: is the card, D: the stick (FatFs volume 1), as the user types
+     * them and as they come back */
+    fsx_join("/src", "C:\\x", p);
+    CHECK(!strcmp(p, "/x"));
+    fsx_join("/src", "c:x", p);
+    CHECK(!strcmp(p, "/x"));
+    fsx_join("/src", "D:\\x\\y", p);
+    CHECK(!strcmp(p, "1:/x/y"));
+    fsx_join("/src", "d:", p);
+    CHECK(!strcmp(p, "1:/"));
+    fsx_join("1:/x", "y", p);
+    CHECK(!strcmp(p, "1:/x/y"));
+    fsx_join("1:/x", "/z", p);                  /* absolute on the same drive */
+    CHECK(!strcmp(p, "1:/z"));
+    fsx_join("1:/x", "..", p);
+    CHECK(!strcmp(p, "1:/"));
+    fsx_join("1:/", "..", p);
+    CHECK(!strcmp(p, "1:/"));
+    fsx_join("1:/x", "1:/q", p);
+    CHECK(!strcmp(p, "1:/q"));
+    fsx_join("1:/x", "c:", p);
+    CHECK(!strcmp(p, "/"));
+    fsx_join("/", "Z:\\x", p);                  /* no such drive: the card */
+    CHECK(!strcmp(p, "/x"));
+    CHECK(fsx_drive("/x") == 0 && fsx_drive("1:/x") == 1 && fsx_drive("1:/") == 1);
+    CHECK(fsx_is_root("/") && fsx_is_root("1:/") && !fsx_is_root("/x") && !fsx_is_root("1:/x"));
+    CHECK(!strcmp(fsx_root(0), "/") && !strcmp(fsx_root(1), "1:/"));
+    CHECK(fsx_letter(0) == 'C' && fsx_letter(1) == 'D');
+    /* shown DOS-style */
+    fsx_display("/", d, sizeof d);
+    CHECK(!strcmp(d, "C:\\"));
+    fsx_display("/src/x.c", d, sizeof d);
+    CHECK(!strcmp(d, "C:\\src\\x.c"));
+    fsx_display("1:/", d, sizeof d);
+    CHECK(!strcmp(d, "D:\\"));
+    fsx_display("1:/a/b", d, sizeof d);
+    CHECK(!strcmp(d, "D:\\a\\b"));
+    /* names and parents */
+    CHECK(!strcmp(fsx_name("/src/x.c"), "x.c") && !strcmp(fsx_name("1:/x"), "x") && !strcmp(fsx_name("1:/"), ""));
+    strcpy(p, "/src/x.c"), fsx_parent(p);
+    CHECK(!strcmp(p, "/src"));
+    strcpy(p, "/src"), fsx_parent(p);
+    CHECK(!strcmp(p, "/"));
+    strcpy(p, "1:/src/x"), fsx_parent(p);
+    CHECK(!strcmp(p, "1:/src"));
+    strcpy(p, "1:/src"), fsx_parent(p);
+    CHECK(!strcmp(p, "1:/"));
+    strcpy(p, "1:/"), fsx_parent(p);
+    CHECK(!strcmp(p, "1:/"));
+    /* a root exists when its drive is there */
+    CHECK(fsx_is_dir("/") && fsx_exists("/"));
+    usb_mounted = false;
+    CHECK(!fsx_is_dir("1:/") && !fsx_exists("1:/") && !fsx_drive_ready(1));
+    usb_mounted = true;
+    CHECK(fsx_is_dir("1:/") && fsx_drive_ready(1));
+    usb_mounted = false;
+    /* a listing: ".." everywhere but at a root */
+    f_mkdir("/lst");
+    put_file("/lst/a.txt", "a");
+    fsx_list_t l = {0};
+    CHECK(fsx_list_read(&l, "/lst", false) == FR_OK && l.n == 2 && !strcmp(l.e[0].name, ".."));
+    fsx_list_sort(&l, FSX_BY_NAME);
+    CHECK(!strcmp(l.e[1].name, "a.txt") && l.e[1].size == 1);
+    CHECK(fsx_list_read(&l, "/", false) == FR_OK && l.n >= 1 && strcmp(l.e[0].name, ".."));
+    fsx_list_free(&l);
+}
+
 int main(int argc, char **argv) {
     char dir[] = "/tmp/frankdev-tests-XXXXXX";
     host_sd_root = mkdtemp(dir);
@@ -183,6 +273,7 @@ int main(int argc, char **argv) {
     test_hl();
     test_text();
     test_settings();
+    test_fsx();
     printf("%d checks, %d failed\n", checks, fails);
     char cmd[64];
     snprintf(cmd, sizeof cmd, "rm -rf %s", dir);

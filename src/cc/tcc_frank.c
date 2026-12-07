@@ -345,25 +345,43 @@ void tcc_pm_exit(int code) {
 
 #ifdef FRANK_HOST
 /* the desktop build: the compiler runs on the thread's own stack */
-static int on_stack(int (*fn)(void *), void *arg, void *top) {
-    (void)top;
+static int on_stack(int (*fn)(void *), void *arg, void *top, void *limit) {
+    (void)top, (void)limit;
     return fn(arg);
 }
+static void stack_limit_off(void) {}
 #else
-/* fn(arg) on the stack whose top is `top`; back on the caller's stack after */
-static int __attribute__((naked, noinline)) on_stack(int (*fn)(void *), void *arg, void *top) {
+/* fn(arg) on the stack whose top is `top`; back on the caller's stack after.
+ * MSPLIM is `limit` meanwhile: a run that goes deeper (cc1 on a big function)
+ * takes a "Stack overflow" fault, the blue screen, instead of writing over
+ * the heap below its stack, which dlmalloc then found broken and abort()ed.
+ * CCR.STKOFHFNMIGN lets the fault handler itself run under the limit (the
+ * room left for it between the limit and the bottom). */
+static int __attribute__((naked, noinline)) on_stack(int (*fn)(void *), void *arg, void *top, void *limit) {
     __asm volatile(
-        "push {r4, lr}\n"
+        "push {r4, r5, r6, lr}\n"
         "mov r4, sp\n"
+        "mrs r5, msplim\n"
         "mov sp, r2\n"
+        "msr msplim, r3\n"
         "mov r2, r0\n"
         "mov r0, r1\n"
         "blx r2\n"
+        "msr msplim, r5\n"
         "mov sp, r4\n"
-        "pop {r4, pc}\n");
+        "pop {r4, r5, r6, pc}\n");
 }
-
+/* after a longjmp out of a run (exit(), Ctrl+Break): the limit is still the run's */
+static void stack_limit_off(void) { __asm volatile("msr msplim, %0" ::"r"(0)); }
+static void stack_limit_init(void) {
+    static bool done;
+    if (done) return;
+    done = true;
+    *(volatile uint32_t *)0xE000ED14 |= 1u << 10;   /* CCR.STKOFHFNMIGN */
+}
 #endif
+/* the room under the limit, for the fault handler and the blue screen */
+#define STACK_GUARD 2048
 
 typedef struct {
     int argc;
@@ -384,9 +402,13 @@ static int run_tcc(const char *cwd, int argc, char **argv) {
     frank_crumb(STAGE_SHELL, 1);
     /* a pattern on the stack: how deep the run went (the console's "prog") */
     for (unsigned i = 0; i < run_stack_size / 8; i++) run_stack[i] = 0xA5A5A5A5A5A5A5A5ull;
+#ifndef FRANK_HOST
+    stack_limit_init();
+#endif
     if (!setjmp(cc_jmp)) {
-        r = on_stack(tcc_entry, &a, (uint8_t *)run_stack + run_stack_size);
+        r = on_stack(tcc_entry, &a, (uint8_t *)run_stack + run_stack_size, (uint8_t *)run_stack + STACK_GUARD);
     } else {
+        stack_limit_off();
         r = cc_exit_code ? cc_exit_code : 1;   /* TinyCC called exit(): its globals point into the arena */
         tcc_pm_forget_globals();
     }
@@ -427,7 +449,11 @@ int cc_run_native(const char *cwd, int (*main_fn)(int, char **), int argc, char 
     started = false;
     native_t n = {main_fn, argc, argv};
     frank_crumb(STAGE_SHELL, 2);
-    const int r = on_stack(native_entry, &n, (uint8_t *)cc_stack + CC_STACK);
+#ifndef FRANK_HOST
+    stack_limit_init();
+#endif
+    const int r = on_stack(native_entry, &n, (uint8_t *)cc_stack + CC_STACK, (uint8_t *)cc_stack + STACK_GUARD);
+    stack_limit_off();
     peak = (unsigned)prog_heap.peak;
     heap_release(&prog_heap);
     return r;
@@ -462,7 +488,11 @@ int cc_run_stack(const char *cwd, int argc, char **argv, unsigned stack_bytes) {
     (void)stack_bytes;
     return cc_run(cwd, argc, argv);
 #else
-    uint64_t *st = frank_psram_malloc(stack_bytes);
+    uint64_t *st = NULL;
+    while (!st && stack_bytes >= 128 * 1024) {      /* as big as asked, else halves */
+        st = frank_psram_malloc(stack_bytes);
+        if (!st) stack_bytes /= 2;
+    }
     if (!st) return cc_run(cwd, argc, argv);
     run_stack = st, run_stack_size = stack_bytes & ~7u;
     const int r = cc_run(cwd, argc, argv);

@@ -394,7 +394,7 @@ void ui_progress_open(ui_progress_t *p, const char *title) {
     vid_cursor(0, 0, false);
 }
 
-bool ui_progress_update(ui_progress_t *p, const char *l1, const char *l2, int frac) {
+static void progress_draw(ui_progress_t *p, const char *l1, const char *l2, int frac) {
     const int x = p->win.x + 3, w = p->w - 6, y = p->win.y + 2;
     scr_putsn(x, y, l1 ? l1 : "", w, UI_DIALOG.text, true);
     scr_putsn(x, y + 1, l2 ? l2 : "", w, UI_DIALOG.text, true);
@@ -402,6 +402,16 @@ bool ui_progress_update(ui_progress_t *p, const char *l1, const char *l2, int fr
     if (frac > 1000) frac = 1000;
     const int fill = frac * w / 1000;
     for (int i = 0; i < w; i++) scr_put(x + i, y + 3, i < fill ? 0x2588 : 0x2591, 0x71);
+}
+
+void ui_progress_show(ui_progress_t *p, const char *l1, const char *l2, int frac) {
+    progress_draw(p, l1, l2, frac);
+    sys_poll();
+    kbd_flush();                 /* nothing to cancel: keys are not for here */
+}
+
+bool ui_progress_update(ui_progress_t *p, const char *l1, const char *l2, int frac) {
+    progress_draw(p, l1, l2, frac);
     sys_poll();
     kbd_key_t k;
     while (kbd_get(&k))

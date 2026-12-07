@@ -22,6 +22,10 @@ set(FRANK_DEV_SOURCES
     src/api/dev.c
     src/api/tape.c
     src/ui/filedlg.c
+    src/ui/canvas.c
+    src/ui/setup.c
+    src/sys/welcome.c
+    src/sys/crash.c
     src/ide/doc.c
     src/ide/hl.c
     src/ide/ide.c

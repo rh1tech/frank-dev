@@ -17,6 +17,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
+set(FRANK_USB_MSC ON)       # a USB stick on the host port is drive D: (frank-sdk usb_msc.c)
 add_subdirectory(${FRANK_SDK_DIR} frank-sdk)
 
 file(READ ${CMAKE_CURRENT_LIST_DIR}/version.txt FW_VERSION)
@@ -56,3 +57,6 @@ pico_set_printf_implementation(frank_dev compiler)
 # -Wall on our own sources only
 set_source_files_properties(${FRANK_DEV_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
 frank_firmware(frank_dev NAME frank-dev)
+# a launcher: frank-dev in the top 2 MB of the flash, a UF2 run from the card
+# (frank/launch.h) written under it
+frank_linker_script(frank_dev LAUNCHER_KB 2048)

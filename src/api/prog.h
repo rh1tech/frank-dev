@@ -31,12 +31,17 @@ void heap_release(heap_t *h);
 
 /* the compiler's arena (tcc_frank.c) and the program's heap */
 extern heap_t cc_heap, prog_heap;
+/* set when an allocation of either failed (the caller clears it): a program
+ * that stopped for want of memory, told from one that stopped on an error */
+extern bool heap_failed;
 
 /* ---- the run ---- */
 /* main() on the calling stack; returns its result, exit()'s code, or -1 for
  * Ctrl+Break. Files are closed, memory freed, the console put back after. */
 int prog_call_main(int (*prog_main)(int, char **), int argc, char **argv);
 bool prog_running(void);
+/* the running program's file (argv[0]), or NULL: for the crash screen */
+const char *prog_current(void);
 void prog_exit(int code) __attribute__((noreturn));
 /* from every library call: the system kept alive (watchdog, keys, console),
  * and the program stopped on Ctrl+Break */

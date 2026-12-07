@@ -289,6 +289,26 @@ LIBTCCAPI int tcc_run(TCCState *s1, int argc, char **argv)
     fflush(stdout);
     fflush(stderr);
     run_cdtors(s1, "__init_array_start", "__init_array_end");
+#if defined TCC_HOSTED && !defined CONFIG_TCC_BACKTRACE   /* TCC_FRANK */
+    /* frank-dev: tcc_relocate copied the sections into the run's memory;
+       their own buffers are of no more use and are given back to the
+       program (cc1, 1.4 MB, sat in memory twice: Z80.c ran out of it). The
+       symbol table, its names and its hash stay for run_cdtors' lookup of
+       __fini_array after main. */
+    {
+        Section *keep_sym = s1->symtab, *keep_str = keep_sym ? keep_sym->link : NULL,
+                *keep_hash = keep_sym ? keep_sym->hash : NULL;
+        int i;
+        for (i = 1; i < s1->nb_sections; i++) {
+            Section *s = s1->sections[i];
+            if (s == keep_sym || s == keep_str || s == keep_hash || !s->data)
+                continue;
+            tcc_free(s->data);
+            s->data = NULL;
+            s->data_allocated = 0;
+        }
+    }
+#endif
 #ifdef CONFIG_TCC_BACKTRACE
     if (!rc->do_jmp || !(ret = setjmp(rc->jmp_buf)))
 #endif

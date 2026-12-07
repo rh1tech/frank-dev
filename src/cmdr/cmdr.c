@@ -19,6 +19,9 @@
 #include <strings.h>
 
 #include "frank/platform.h"
+#include "frank/launch.h"
+#include "frank/storage.h"
+#include "pico.h"
 #include "api/audio.h"
 #include "fs/fsx.h"
 #include "net/net.h"
@@ -28,6 +31,7 @@
 #include "sys/settings.h"
 #include "sys/sys.h"
 #include "term/term.h"
+#include "ui/setup.h"
 #include "ui/ui.h"
 #include "util/text.h"
 #include "video/vid.h"
@@ -44,6 +48,7 @@
 
 typedef struct {
     char path[FSX_PATH];
+    char last[FSX_DRIVES][FSX_PATH];    /* where the panel was on each drive */
     fsx_list_t l;
     int cur, top;
     fsx_sort_t sort;
@@ -74,7 +79,7 @@ static bool is_exec(const char *name) {
     const char *d = strrchr(name, '.');
     if (!d) return false;
     return !strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".lua") || !strcasecmp(d, ".h") ||
-           !strcasecmp(d, ".rsp");
+           !strcasecmp(d, ".rsp") || !strcasecmp(d, ".uf2");
 }
 
 static fsx_entry_t *cur_entry(panel_t *p) { return p->l.n ? &p->l.e[p->cur] : NULL; }
@@ -305,7 +310,11 @@ static void reread(panel_t *p, const char *keep) {
     if (keep) strncpy(k, keep, sizeof k - 1);
     else if (cur_entry(p)) strncpy(k, cur_entry(p)->name, sizeof k - 1);
     FRESULT r = fsx_list_read(&p->l, p->path, show_hidden);
-    if (r != FR_OK && strcmp(p->path, "/")) {
+    if (r != FR_OK && !fsx_is_root(p->path)) {       /* gone: the drive's root */
+        strcpy(p->path, fsx_root(fsx_drive(p->path)));
+        r = fsx_list_read(&p->l, p->path, show_hidden);
+    }
+    if (r != FR_OK && fsx_drive(p->path)) {          /* the drive is gone: the card */
         strcpy(p->path, "/");
         r = fsx_list_read(&p->l, p->path, show_hidden);
     }
@@ -328,6 +337,71 @@ static void enter_dir(panel_t *p, const char *name) {
     strcpy(p->path, np);
     p->top = 0;
     reread(p, back[0] ? back : "..");
+}
+
+/* ---- drives ---- */
+
+static void unmount_usb(void);
+
+/* the panel to a drive: where it was on it, or its root */
+static void set_drive(panel_t *p, int drive) {
+    strcpy(p->last[fsx_drive(p->path)], p->path);
+    const char *to = p->last[drive][0] && fsx_is_dir(p->last[drive]) ? p->last[drive] : fsx_root(drive);
+    strcpy(p->path, to);
+    p->cur = p->top = 0;
+    reread(p, NULL);
+}
+
+static void drive_label(int drive, char *out, int cap) {
+    if (drive == 0) snprintf(out, (size_t)cap, "~C: the card");
+    else if (fsx_drive_ready(drive))
+        snprintf(out, (size_t)cap, "~D: USB stick\t%lu MB", (unsigned long)(frank_usb_disk_sectors() / 2048));
+    else snprintf(out, (size_t)cap, "~D: USB stick\tnone");
+}
+
+/* Alt+F1 / Alt+F2: the drive of a panel (and unmounting the stick) */
+static void drive_menu(int i) {
+    panel_t *p = &P[i];
+    char items[160], c[48], d[48];
+    drive_label(0, c, sizeof c);
+    drive_label(1, d, sizeof d);
+    const bool usb = fsx_drive_ready(1);
+    snprintf(items, sizeof items, "%s|%s%s", c, d, usb ? "|-|~Unmount the stick" : "");
+    const int s = ui_menu(i ? "Right" : "Left", items, px(i) + 2, 1, fsx_drive(p->path));
+    if (s == 0 || s == 1) {
+        if (s == 1 && !usb) {
+            ui_msg(&UI_DIALOG, "Drive D:", "No USB stick is mounted.\nPlug one into the USB host port (through the hub).", "OK");
+            return;
+        }
+        set_drive(p, s);
+    } else if (s == 3) {
+        unmount_usb();
+    }
+}
+
+static void unmount_usb(void) {
+    if (!fsx_drive_ready(1)) {
+        ui_msg(&UI_DIALOG, "Unmount", "No USB stick is mounted.", "OK");
+        return;
+    }
+    for (int k = 0; k < 2; k++)
+        if (fsx_drive(P[k].path)) set_drive(&P[k], 0);
+    fsx_drive_eject(1);
+    ui_msg(&UI_DIALOG, "Unmount", "The USB stick is unmounted: it can be pulled out.\nPlug it in again to use it.", "OK");
+}
+
+/* a stick came or went (polled while the commander waits for a key) */
+static bool drives_changed(void) {
+    const int c = fsx_drives_poll();
+    if (!c) return false;
+    if (c > 0) {
+        /* the other panel shows the new drive, unless one does already */
+        if (!fsx_drive(P[0].path) && !fsx_drive(P[1].path)) set_drive(&P[act ^ 1], c - 1);
+    } else {
+        for (int k = 0; k < 2; k++)
+            if (fsx_drive(P[k].path) == -c - 1) set_drive(&P[k], 0);
+    }
+    return true;
 }
 
 /* ---- operations ---- */
@@ -482,6 +556,8 @@ static void help(void) {
            "Ctrl+F3..F6: sort by name, extension, time, size\n"
            "Ctrl+Enter: the name to the command line   Ctrl+E: history\n"
            "Alt+letter: jump to a name   Ctrl+H: hidden files\n"
+           "Alt+F1, Alt+F2: a panel's drive (C: the card, D: a USB stick)\n"
+           "Win+F12: Setup (the screen, sound, keys, network, clock), from anywhere\n"
            "Type HELP on the command line for the commands",
            "OK");
 }
@@ -508,82 +584,17 @@ static void select_mask(bool on) {
         if (strcmp(p->l.e[i].name, "..") && !(p->l.e[i].attr & AM_DIR) && wild(mask, p->l.e[i].name)) p->l.e[i].mark = on;
 }
 
-/* the network: its state, then scan and join (saved for the next boot) or leave */
-static void network_menu(void) {
-    net_status_t s;
-    net_status(&s);
-    char t[160];
-    if (!s.ready) snprintf(t, sizeof t, "Network: %s", net_state_text());
-    else if (s.wifi) snprintf(t, sizeof t, "Online: %s, %s (%d dBm)", s.ssid, s.ip, s.rssi);
-    else snprintf(t, sizeof t, "Offline (%s)", s.version);
-    const int a = ui_msg(&UI_DIALOG, "Network", t, s.ready ? "Join...|Leave|Cancel" : "OK");
-    if (!s.ready || a < 0 || a == 2) return;
-    if (a == 1) {
-        net_quit();
-        cfg.wifi_ssid[0] = cfg.wifi_pass[0] = 0;
-        config_save();
-        return;
-    }
-    static char out[2048] FRANK_PSRAM_BSS;
-    ui_win_t w;
-    ui_win_center(&w, 30, 5, UI_DIALOG.frame, "Network", true);
-    scr_puts(w.x + 3, w.y + 2, "Scanning...", UI_DIALOG.text);
-    const int r = net_scan(out, sizeof out);
-    ui_win_close(&w);
-    if (r) {
-        ui_msg(&UI_ERROR, "Network", net_error(), "OK");
-        return;
-    }
-    /* the networks as menu items: SSIDs (fields from the right: an SSID may hold commas) */
-    static char ssids[16][33];
-    char items[16 * 48] = "";
-    int n = 0;
-    for (char *l = strtok(out, "\n"); l && n < 16; l = strtok(NULL, "\n")) {
-        char *c = strrchr(l, ',');
-        if (c) *c = 0, c = strrchr(l, ',');
-        if (c) *c = 0, c = strrchr(l, ',');
-        const int rssi = c ? atoi(c + 1) : 0;
-        if (c) *c = 0;
-        if (!*l) continue;
-        snprintf(ssids[n], sizeof ssids[n], "%s", l);
-        char it[48];
-        snprintf(it, sizeof it, "%s%.28s\t%d dBm", n ? "|" : "", l, rssi);
-        for (char *q = it + (n ? 1 : 0); *q; q++)
-            if (*q == '|' || *q == '~') *q = '_';
-        strncat(items, it, sizeof items - strlen(items) - 1);
-        n++;
-    }
-    if (!n) {
-        ui_msg(&UI_DIALOG, "Network", "No networks found", "OK");
-        return;
-    }
-    const int k = ui_menu("Networks", items, -1, -1, 0);
-    if (k < 0) return;
-    char pass[65] = "";
-    if (!ui_input("Network", "Password:", pass, sizeof pass)) return;
-    ui_win_center(&w, 36, 5, UI_DIALOG.frame, "Network", true);
-    scr_puts(w.x + 3, w.y + 2, "Joining...", UI_DIALOG.text);
-    const int j = net_join(ssids[k], pass);
-    ui_win_close(&w);
-    if (j) {
-        ui_msg(&UI_ERROR, "Network", net_error(), "OK");
-        return;
-    }
-    snprintf(cfg.wifi_ssid, sizeof cfg.wifi_ssid, "%s", ssids[k]);
-    snprintf(cfg.wifi_pass, sizeof cfg.wifi_pass, "%s", pass);
-    config_save();
-    net_cached(&s);
-    snprintf(t, sizeof t, "Online: %s, %s", s.ssid, s.ip);
-    ui_msg(&UI_DIALOG, "Network", t, "OK");
-}
-
 static void pulldown(void) {
     panel_t *p = &P[act];
     const int s = ui_menu(act ? "Right" : "Left",
                           "Sort by ~name|Sort by ~extension|Sort by ~time|Sort by si~ze|~Unsorted|-|~Re-read|"
-                          "~Hidden files on/off|-|~640x480|~800x600|~Font...|-|~Audio output...|~Volume...|~Network...|~Keyboard...",
+                          "~Hidden files on/off|-|~640x480|~800x600|~Font...|-|~Audio output...|~Volume...|~Network...|~Keyboard...|-|"
+                          "~Drive...\tAlt+F1|Unmount the USB ~stick|-|~Setup...\tWin+F12",
                           px(act) + 2, 1, (int)p->sort);
-    if (s >= 0 && s <= 4) {
+    if (s == 18) drive_menu(act);
+    else if (s == 19) unmount_usb();
+    else if (s == 21) setup_open();
+    else if (s >= 0 && s <= 4) {
         p->sort = (fsx_sort_t)s;
         reread(p, NULL);
     } else if (s == 6) reread(p, NULL);
@@ -608,7 +619,7 @@ static void pulldown(void) {
         const int k = ui_menu("RU/EN switch", "~Alt+Shift|~Ctrl+Shift|Alt+~Space", -1, -1, cfg.kbd_switch);
         if (k >= 0) kbd_set_switch(k), cfg.kbd_switch = k, config_save();
     } else if (s == 15) {
-        network_menu();
+        setup_network();
     } else if (s == 14) {
         char v[8];
         snprintf(v, sizeof v, "%d", cfg.volume);
@@ -686,6 +697,114 @@ static void run_command(const char *line) {
     draw_all();
 }
 
+/* ---- launching a UF2 (frank/launch.h) ---- */
+
+/* the boards a file name speaks of, as frank-kickstart reads them ("m2p2",
+ * "_m1_", "z0"): false when it names others and not this one */
+static bool for_this_board(const char *name) {
+    static const struct { const char *tok, *board; } toks[] = {
+        {"m1", "M1"}, {"m1p2", "M1"}, {"m2", "M2"}, {"m2p2", "M2"}, {"z0", "Z0"}, {"z0p2", "Z0"},
+    };
+    bool other = false;
+    for (const char *p = name; *p;) {
+        while (*p && !((*p | 0x20) >= 'a' && (*p | 0x20) <= 'z') && !(*p >= '0' && *p <= '9')) p++;
+        const char *s = p;
+        while (*p && (((*p | 0x20) >= 'a' && (*p | 0x20) <= 'z') || (*p >= '0' && *p <= '9'))) p++;
+        for (unsigned i = 0; i < sizeof toks / sizeof toks[0]; i++)
+            if ((size_t)(p - s) == strlen(toks[i].tok) && !strncasecmp(s, toks[i].tok, (size_t)(p - s))) {
+                if (!strcmp(toks[i].board, FRANK_BOARD_ID)) return true;
+                other = true;
+            }
+    }
+    return !other;
+}
+
+/* "Checking" while the flash holds the same, "Writing" once a sector differs */
+static void launch_progress(uint32_t done, uint32_t total, uint32_t written, void *ctx) {
+    ui_progress_t *pg = ctx;
+    static uint32_t last;
+    const uint32_t now = time_us_32();
+    if (now - last < 100000u && done != total) return;
+    last = now;
+    char l2[64];
+    if (written) snprintf(l2, sizeof l2, "%lu of %lu KB, %lu KB written", (unsigned long)(done / 4),
+                          (unsigned long)(total / 4), (unsigned long)written * 4);
+    else snprintf(l2, sizeof l2, "%lu of %lu KB", (unsigned long)(done / 4), (unsigned long)(total / 4));
+    ui_progress_show(pg, written ? "Writing it into the flash..." : "Checking the flash...", l2,
+                     total ? (int)((uint64_t)done * 1000 / total) : 0);
+}
+
+/* the file now: size and FAT date << 16 | time (0, 0 when it cannot be read) */
+static void file_stamp(const char *path, unsigned long *size, unsigned long *stamp) {
+    FILINFO fi;
+    *size = *stamp = 0;
+    if (f_stat(path, &fi) == FR_OK) *size = (unsigned long)fi.fsize, *stamp = (unsigned long)fi.fdate << 16 | fi.ftime;
+}
+
+void cmdr_launch_uf2(const char *path) {
+    char d[FSX_PATH + 4], m[FSX_PATH + 320];
+    fsx_display(path, d, sizeof d);
+    if (!frank_launch_available()) {
+        ui_msg(&UI_ERROR, "Launch", "This build of frank-dev cannot launch firmware.", "OK");
+        return;
+    }
+    if (fsx_drive(path) != 0) {
+        ui_msg(&UI_ERROR, "Launch", "Launch firmware from the card (C:):\nit is read again at every start.", "OK");
+        return;
+    }
+    frank_uf2_info_t info;
+    if (frank_uf2_check(path, &info) != FRANK_UF2_OK) {
+        snprintf(m, sizeof m, "%s\ncannot be launched: %s.", d, frank_uf2_status_text(info.status));
+        ui_msg(&UI_ERROR, "Launch", m, "OK");
+        return;
+    }
+    if (!for_this_board(fsx_name(path))) {
+        snprintf(m, sizeof m, "%s\nseems to be built for another board (this is %s).\nLaunch it anyway?", d, FRANK_BOARD_ID);
+        if (ui_msg(&UI_ERROR, "Launch", m, "Launch|Cancel") != 0) return;
+    }
+    /* the same file as the image in the flash (path, size, date, and its first
+     * sector against the one kept): started without reading it all again */
+    unsigned long size, stamp;
+    file_stamp(path, &size, &stamp);
+    const bool same = !strcmp(path, cfg.launch) && size && size == cfg.launch_size && stamp == cfg.launch_stamp &&
+                      frank_uf2_is_installed(path);
+    if (same)
+        snprintf(m, sizeof m,
+                 "Launch %s?\n\n"
+                 "It is in the flash already: it starts at once.\n"
+                 "frank-dev stays: at every power-on it counts down 4 seconds\n"
+                 "first, and a key there brings frank-dev back.",
+                 fsx_name(path));
+    else
+        snprintf(m, sizeof m,
+                 "Launch %s?\n\n"
+                 "It is written into the flash (%lu KB) and started.\n"
+                 "frank-dev stays: at every power-on it counts down 4 seconds\n"
+                 "first, and a key there brings frank-dev back.",
+                 fsx_name(path), (unsigned long)(info.bytes / 1024));
+    if (ui_msg(&UI_DIALOG, "Launch", m, "Launch|Cancel") != 0) return;
+    if (same) {
+        cfg.launch_auto = true;
+        config_save();
+        frank_launch_boot();
+    }
+    ui_progress_t pg;
+    ui_progress_open(&pg, "Launch");
+    ui_progress_show(&pg, "Checking the flash...", "", 0);
+    const bool ok = frank_uf2_flash(path, launch_progress, &pg);
+    if (!ok) {
+        ui_progress_close(&pg);
+        error_box("Cannot write", path, FR_DISK_ERR);
+        return;
+    }
+    ui_progress_show(&pg, "Starting it...", "", 1000);
+    snprintf(cfg.launch, sizeof cfg.launch, "%s", path);
+    cfg.launch_size = size, cfg.launch_stamp = stamp;
+    cfg.launch_auto = true;
+    config_save();
+    frank_launch_boot();
+}
+
 static void open_current(void) {
     panel_t *p = &P[act];
     fsx_entry_t *e = cur_entry(p);
@@ -695,6 +814,13 @@ static void open_current(void) {
         return;
     }
     const char *d = strrchr(e->name, '.');
+    if (d && !strcasecmp(d, ".uf2")) {
+        char path[FSX_PATH];
+        fsx_join(p->path, e->name, path);
+        cmdr_launch_uf2(path);
+        draw_all();
+        return;
+    }
     if (d && (!strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua"))) {
         char line[FSX_PATH + 8];
         snprintf(line, sizeof line, "run %s", e->name);
@@ -742,7 +868,20 @@ void cmdr_run(void) {
 
     for (;;) {
         kbd_key_t k;
-        sys_key(&k, -1);
+        if (!sys_key(&k, 500)) {          /* nobody typing: a USB stick may have come or gone */
+            static unsigned setup_seen;
+            bool redraw = drives_changed();
+            if (setup_generation() != setup_seen) {      /* Setup changed what the panels show */
+                setup_seen = setup_generation();
+                if (!fsx_drive_ready(1))
+                    for (int k2 = 0; k2 < 2; k2++)
+                        if (fsx_drive(P[k2].path)) set_drive(&P[k2], 0);
+                reread_both();
+                redraw = true;
+            }
+            if (redraw) draw_all();
+            continue;
+        }
         panel_t *p = &P[act];
         const bool ctrl = k.mods & KMOD_CTRL, alt = k.mods & KMOD_ALT, shift = k.mods & KMOD_SHIFT;
         const bool cmd_empty = cmd.len == 0;
@@ -829,6 +968,8 @@ void cmdr_run(void) {
                     break;
                 }
             }
+        } else if (alt && (k.code == KEY_F1 || k.code == KEY_F2)) {
+            drive_menu(k.code == KEY_F2);
         } else if (!ctrl && !alt && k.code == KEY_F1) {
             help();
         } else if (k.code == KEY_F2 || k.code == KEY_F9) {

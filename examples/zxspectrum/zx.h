@@ -416,7 +416,8 @@ static void _zx_init_keyboard_matrix(zx_t* sys) {
         }
     }
     kbd_register_key(&sys->kbd, ' ', 7, 0, 0);
-    kbd_register_key(&sys->kbd, 0x0F, 7, 1, 0);
+    kbd_register_key(&sys->kbd, 0x0F, 7, 1, 0);     /* SYMBOL SHIFT on its own */
+    kbd_register_key(&sys->kbd, 0x0E, 0, 0, 0);     /* CAPS SHIFT on its own (frank-dev's Shift) */
     kbd_register_key(&sys->kbd, 0x08, 3, 4, 1);
     kbd_register_key(&sys->kbd, 0x0A, 4, 4, 1);
     kbd_register_key(&sys->kbd, 0x0B, 4, 3, 1);

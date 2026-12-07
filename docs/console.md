@@ -19,15 +19,18 @@ taking keyboards and mice.
 | Command | |
 |---|---|
 | `screen` | the text screen as UTF-8 text, between `SCREEN WxH` and `END SCREEN` |
-| `key NAME...` | keys typed: `enter esc tab f1`..`f12 up down left right`, `c-s` (Ctrl), `a-x` (Alt), `s-up` (Shift), a letter |
+| `key NAME...` | keys typed: `enter esc tab f1`..`f12 up down left right`, `c-s` (Ctrl), `a-x` (Alt), `s-up` (Shift), `w-f12` (Win: Setup), a letter |
 | `type TEXT` | text typed (UTF-8; `\r` is Enter, `\t` Tab); lines are cut at about 60 characters |
 | `put PATH SIZE` | a file to the card: then SIZE raw bytes, a `+` from the board after every 512 (`tools/upload.py`) |
 | `get PATH` | a file from the card as hex lines (`tools/download.py`) |
 | `mode 640 \| 800` | the resolution |
 | `gfx` | the graphics mode, and PSRAM rows not ready in time |
 | `net` | the network module, the Wi-Fi, the address |
+| `crash [fault\|panic]` | crash on purpose: the blue screen, then the board restarts |
+| `keys` | the keyboard as far as the input driver knows (USB, PS/2 once it sent anything, or none seen), the last events |
 | `prog` | the running program: its code's addresses (for gdb's `add-symbol-file`), the stack it took, where the loader's time went |
 | `bootinfo`, `mem` | frank-sdk's: why the board last restarted (a fault, the watchdog), the heaps |
+| `sd`, `usb [eject]` | frank-sdk's: the card; the USB stick (drive `D:`, release build only): state, free space, the root, or unmount it |
 
 ## Tools
 

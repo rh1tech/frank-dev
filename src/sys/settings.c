@@ -42,6 +42,11 @@ static void set(const char *sec, const char *k, const char *v) {
     else if (!strcasecmp(sec, "editor") && !strcasecmp(k, "tabs")) cfg.use_tabs = yes(v);
     else if (!strcasecmp(sec, "editor") && !strcasecmp(k, "autoindent")) cfg.autoindent = yes(v);
     else if (!strcasecmp(sec, "commander") && !strcasecmp(k, "hidden")) cfg.show_hidden = yes(v);
+    else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "welcome")) cfg.welcome = yes(v);
+    else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "firmware")) snprintf(cfg.launch, sizeof cfg.launch, "%s", v);
+    else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "start")) cfg.launch_auto = yes(v);
+    else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "size")) cfg.launch_size = strtoul(v, NULL, 10);
+    else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "stamp")) cfg.launch_stamp = strtoul(v, NULL, 16);
     else if (!strcasecmp(sec, "wifi") && !strcasecmp(k, "ssid")) snprintf(cfg.wifi_ssid, sizeof cfg.wifi_ssid, "%s", v);
     else if (!strcasecmp(sec, "wifi") && !strcasecmp(k, "password")) snprintf(cfg.wifi_pass, sizeof cfg.wifi_pass, "%s", v);
 }
@@ -59,6 +64,7 @@ void config_load(void) {
     cfg.volume = 80;
     cfg.tab = 4;
     cfg.autoindent = true;
+    cfg.welcome = true;
     FIL f;
     if (f_open(&f, CONFIG_PATH, FA_READ) != FR_OK) return;
     char line[160], sec[24] = "";
@@ -99,6 +105,11 @@ bool config_save(void) {
     f_printf(&f, "[editor]\ntab = %d\ntabs = %s           ; yes: Tab inserts a tab character\nautoindent = %s\n\n",
              cfg.tab, cfg.use_tabs ? "yes" : "no", cfg.autoindent ? "yes" : "no");
     f_printf(&f, "[commander]\nhidden = %s         ; show hidden and dot files\n\n", cfg.show_hidden ? "yes" : "no");
+    f_printf(&f, "[boot]\nwelcome = %s        ; the two BIOS screens at power-on\n", cfg.welcome ? "yes" : "no");
+    f_printf(&f, "firmware = %s\nstart = %s           ; the firmware above at power-on, after 4 s (a key there: no)\n",
+             cfg.launch, cfg.launch_auto ? "yes" : "no");
+    f_printf(&f, "size = %lu\nstamp = %lx           ; the file when it was written into the flash\n\n",
+             cfg.launch_size, cfg.launch_stamp);
     f_printf(&f, "[wifi]\nssid = %s\npassword = %s\n", cfg.wifi_ssid, cfg.wifi_pass);
     const bool ok = f_close(&f) == FR_OK;
     return ok;

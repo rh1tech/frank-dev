@@ -10,15 +10,52 @@
 #include <string.h>
 
 #include "frank/platform.h"
+#include "frank/storage.h"
 #include "sys/sys.h"
 #include "util/text.h"
+
+/* ---- drives ---- */
+
+int fsx_drive(const char *path) {
+    return path[0] >= '1' && path[0] < '0' + FSX_DRIVES && path[1] == ':' ? path[0] - '0' : 0;
+}
+
+const char *fsx_root(int drive) { return drive == 1 ? "1:/" : "/"; }
+
+bool fsx_is_root(const char *path) {
+    if (path[1] == ':') path += 2;
+    return path[0] == '/' && !path[1];
+}
+
+char fsx_letter(int drive) { return (char)('C' + drive); }
+
+bool fsx_drive_ready(int drive) { return drive == 0 ? true : drive == 1 ? frank_usb_disk_mounted() : false; }
+
+int fsx_drives_poll(void) {
+    const int r = frank_usb_disk_poll();
+    return r > 0 ? 2 : r < 0 ? -2 : 0;
+}
+
+void fsx_drive_eject(int drive) {
+    if (drive == 1) frank_usb_disk_eject();
+}
 
 /* ---- paths ---- */
 
 void fsx_join(const char *base, const char *rel, char *out) {
     char tmp[FSX_PATH * 2];
-    /* a drive letter means the card */
-    if (((rel[0] | 0x20) >= 'a' && (rel[0] | 0x20) <= 'z') && rel[1] == ':') rel += 2, base = "/";
+    int drive = fsx_drive(base);
+    /* "D:x" and "D:\x" both mean the drive's root (no directory kept per drive);
+     * "1:/x" is a path of ours coming back */
+    if (rel[0] && rel[1] == ':' && ((rel[0] | 0x20) >= 'a' && (rel[0] | 0x20) <= 'z')) {
+        const int d = (rel[0] | 0x20) - 'c';
+        drive = d >= 0 && d < FSX_DRIVES ? d : 0;
+        rel += 2, base = "/";
+    } else if (rel[0] >= '0' && rel[0] <= '9' && rel[1] == ':') {
+        drive = rel[0] - '0' < FSX_DRIVES ? rel[0] - '0' : 0;
+        rel += 2, base = "/";
+    }
+    if (base[1] == ':') base += 2;
     if (rel[0] == '/' || rel[0] == '\\') tmp[0] = 0;
     else strncpy(tmp, base, FSX_PATH), tmp[FSX_PATH] = 0;
     size_t n = strlen(tmp);
@@ -41,7 +78,9 @@ void fsx_join(const char *base, const char *rel, char *out) {
         if (ns < 64) seg[ns++] = s;
     }
     int o = 0;
-    out[0] = '/', out[1] = 0;
+    if (drive) out[o++] = (char)('0' + drive), out[o++] = ':';
+    const int start = o;
+    out[o] = '/', out[o + 1] = 0;
     for (int i = 0; i < ns; i++) {
         const int l = (int)strlen(seg[i]);
         if (o + 1 + l >= FSX_PATH) break;
@@ -50,12 +89,13 @@ void fsx_join(const char *base, const char *rel, char *out) {
         o += l;
         out[o] = 0;
     }
-    if (!o) out[1] = 0;
+    if (o == start) out[start] = '/', out[start + 1] = 0;
 }
 
 void fsx_display(const char *path, char *out, int cap) {
     int o = 0;
-    out[o++] = 'C', out[o++] = ':';
+    out[o++] = fsx_letter(fsx_drive(path)), out[o++] = ':';
+    if (path[1] == ':') path += 2;
     for (const char *p = path; *p && o < cap - 1; p++) out[o++] = *p == '/' ? '\\' : *p;
     if (o == 2 && o < cap - 1) out[o++] = '\\';
     out[o] = 0;
@@ -67,19 +107,20 @@ const char *fsx_name(const char *path) {
 }
 
 void fsx_parent(char *path) {
-    char *s = strrchr(path, '/');
-    if (!s || s == path) path[0] = '/', path[1] = 0;
+    char *p = path[1] == ':' ? path + 2 : path;
+    char *s = strrchr(p, '/');
+    if (!s || s == p) p[0] = '/', p[1] = 0;
     else *s = 0;
 }
 
 bool fsx_is_dir(const char *path) {
-    if (!strcmp(path, "/")) return true;
+    if (fsx_is_root(path)) return fsx_drive_ready(fsx_drive(path));
     FILINFO fi;
     return f_stat(path, &fi) == FR_OK && (fi.fattrib & AM_DIR);
 }
 
 bool fsx_exists(const char *path) {
-    if (!strcmp(path, "/")) return true;
+    if (fsx_is_root(path)) return fsx_drive_ready(fsx_drive(path));
     FILINFO fi;
     return f_stat(path, &fi) == FR_OK;
 }
@@ -116,7 +157,7 @@ FRESULT fsx_list_read(fsx_list_t *l, const char *path, bool show_hidden) {
     l->pool_cap = 64 * 1024;
     l->pool = malloc((size_t)l->pool_cap);
     if (!l->pool) return FR_NOT_ENOUGH_CORE;
-    if (strcmp(path, "/")) add(l, "..", 0, 0, 0, AM_DIR);
+    if (!fsx_is_root(path)) add(l, "..", 0, 0, 0, AM_DIR);
     FFDIR d;
     FRESULT r = f_opendir(&d, path);
     if (r != FR_OK) return r;
@@ -241,10 +282,11 @@ static FRESULT copy_file(fsx_op_t *op, const char *src, const char *dst) {
 }
 
 FRESULT fsx_copy(fsx_op_t *op, const char *src, const char *dst) {
+    if (!fsx_drive_ready(fsx_drive(src)) || !fsx_drive_ready(fsx_drive(dst))) return FR_NOT_ENABLED;
     if (!fsx_is_dir(src)) return copy_file(op, src, dst);
     /* never into itself (and the root contains everything) */
     const size_t ls = strlen(src);
-    if (!strcmp(src, "/") || (!strncmp(dst, src, ls) && (dst[ls] == '/' || !dst[ls]))) return FR_INVALID_NAME;
+    if (fsx_is_root(src) || (!strncmp(dst, src, ls) && (dst[ls] == '/' || !dst[ls]))) return FR_INVALID_NAME;
     FRESULT r = f_mkdir(dst);
     if (r != FR_OK && r != FR_EXIST) return r;
     op->dirs++;
@@ -300,6 +342,7 @@ FRESULT fsx_delete(fsx_op_t *op, const char *path) {
 }
 
 FRESULT fsx_move(fsx_op_t *op, const char *src, const char *dst) {
+    if (!fsx_drive_ready(fsx_drive(src)) || !fsx_drive_ready(fsx_drive(dst))) return FR_NOT_ENABLED;
     if (fsx_exists(dst) && !op->overwrite_all) {
         const int a = op->exists ? op->exists(op->ctx, dst) : 0;
         if (a == 3) return FR_DENIED;
@@ -307,6 +350,16 @@ FRESULT fsx_move(fsx_op_t *op, const char *src, const char *dst) {
         if (a == 1) op->overwrite_all = true;
     }
     if (fsx_exists(dst) && !fsx_is_dir(dst)) f_unlink(dst);
+    if (fsx_drive(src) != fsx_drive(dst)) {
+        /* another drive: f_rename cannot (it keeps the old path's volume) */
+        const bool all = op->overwrite_all;
+        op->overwrite_all = true;                   /* asked above already */
+        FRESULT r = fsx_copy(op, src, dst);
+        op->overwrite_all = all;
+        if (r != FR_OK) return r;
+        fsx_op_t del = {.progress = op->progress, .ctx = op->ctx};
+        return fsx_delete(&del, src);
+    }
     FRESULT r = f_rename(src, dst);
     if (r == FR_OK) op->files++;
     return r;

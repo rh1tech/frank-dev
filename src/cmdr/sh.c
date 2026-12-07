@@ -67,6 +67,7 @@ static void err(const char *what, const char *path, FRESULT r) {
 static void c_help(int argc, char **argv, char *cwd) {
     (void)argc, (void)argv, (void)cwd;
     term_puts("cd [dir]          the directory              dir [path]        list files\n"
+              "c:, d:            the drive (D: a USB stick) umount            unmount the USB stick\n"
               "type file         show a text file           view file         the viewer\n"
               "copy src dst      copy files, directories    move src dst      move or rename\n"
               "del path...       delete (dirs with all)     md dir, rd dir    make, remove a directory\n"
@@ -134,11 +135,11 @@ static void c_dir(int argc, char **argv, char *cwd) {
         term_putc('\n');
         if (stop_requested()) break;
     }
-    FATFS *fs;
+    FATFS *fs = NULL;
     DWORD fre = 0;
-    f_getfree("", &fre, &fs);
+    if (f_getfree(fsx_root(fsx_drive(path)), &fre, &fs) != FR_OK || !fs) fre = 0;
     term_printf("%9d file(s) %14llu bytes\n%9d dir(s)  %14llu bytes free\n", files, (unsigned long long)total, dirs,
-                (unsigned long long)fre * fs->csize * 512);
+                fs ? (unsigned long long)fre * fs->csize * 512 : 0ull);
     fsx_list_free(&l);
 }
 
@@ -284,6 +285,7 @@ static void c_run(int argc, char **argv, char *cwd) {
     /* a C source is compiled; an object (TinyCC's -o, or gcc's -c and ld -r on a PC) is linked:
      * TinyCC does both, binding the program to the firmware by name */
     const char *d = strrchr(argv[1], '.');
+    if (d && !strcasecmp(d, ".uf2")) return cmdr_launch_uf2(path);   /* a firmware: launched */
     if (d && !strcasecmp(d, ".lua")) {          /* a Lua script */
         argv[1] = path;
         const uint32_t t0 = time_us_32();
@@ -299,7 +301,7 @@ static void c_run(int argc, char **argv, char *cwd) {
         return after_run("exit", r, time_us_32() - t0);
     }
     if (!d || (strcasecmp(d, ".c") && strcasecmp(d, ".elf") && strcasecmp(d, ".o")))
-        return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua) or an object (.elf, .o)\n", argv[1]);
+        return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua), an object (.elf, .o) or a firmware (.uf2)\n", argv[1]);
     argv[1] = path;
     const uint32_t t0 = time_us_32();
     const int r = cc_run(cwd, argc - 1, argv + 1);
@@ -411,8 +413,25 @@ void sh_exec(const char *line, char *cwd) {
     char *c = argv[0];
     for (char *p = c; *p; p++)
         if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
-    /* "c:" alone, and "cd.." */
-    if (!strcmp(c, "c:")) return;
+    /* "c:", "d:" alone: the drive; "cd.." */
+    if (c[0] >= 'a' && c[0] <= 'z' && c[1] == ':' && !c[2]) {
+        if (c[0] - 'c' == fsx_drive(cwd)) return;          /* there already */
+        char np[FSX_PATH];
+        fsx_join(cwd, c, np);
+        if (c[0] - 'c' < 0 || c[0] - 'c' >= FSX_DRIVES || !fsx_is_dir(np)) {
+            term_printf("%c: is not ready%s\n", c[0] - 32, c[0] == 'd' ? " (no USB stick mounted)" : "");
+            return;
+        }
+        strcpy(cwd, np);
+        sh_cwd_changed = true;
+        return;
+    }
+    if (!strcmp(c, "umount") || !strcmp(c, "unmount") || !strcmp(c, "eject")) {
+        if (!fsx_drive_ready(1)) return term_puts("No USB stick is mounted\n");
+        if (fsx_drive(cwd) == 1) strcpy(cwd, "/"), sh_cwd_changed = true;
+        fsx_drive_eject(1);
+        return term_puts("D: unmounted: the USB stick can be pulled out\n");
+    }
     if (!strncmp(c, "cd", 2) && (c[2] == '.' || c[2] == '\\' || c[2] == '/')) {
         char *a[2] = {"cd", c + 2};
         return c_cd(2, a, cwd);

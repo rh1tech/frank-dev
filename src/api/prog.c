@@ -44,6 +44,7 @@ struct heap_blk {
 #define BLK_MAGIC 0x6B6C4246u   /* "FBlk" */
 
 heap_t cc_heap, prog_heap;
+bool heap_failed;
 
 /* PSRAM: the compiler's thousands of small blocks would otherwise fill the
  * SRAM that a program's screen needs (malloc puts blocks under 14 KB there).
@@ -53,8 +54,14 @@ heap_t cc_heap, prog_heap;
 static void *heap_alloc_cap(heap_t *h, size_t n, size_t cap) {
     heap_blk_t *b = frank_psram_malloc(sizeof *b + (cap ? cap : 1));
     if (!b && cap > n) return heap_alloc_cap(h, n, n);   /* no room for the slack: exactly n */
-    if (!b && n <= SRAM_FALLBACK_MAX) b = malloc(sizeof *b + (n ? n : 1)), cap = n;
-    if (!b) return NULL;
+    /* frank_sram_malloc, not malloc: the SDK's malloc panics when it fails, and
+     * a program out of memory (cc1 at -O2 on a big file) took the board to
+     * safe mode and BOOTSEL instead of getting NULL */
+    if (!b && n <= SRAM_FALLBACK_MAX) b = frank_sram_malloc(sizeof *b + (n ? n : 1)), cap = n;
+    if (!b) {
+        heap_failed = true;
+        return NULL;
+    }
     b->size = n, b->cap = cap, b->magic = BLK_MAGIC;
     b->prev = NULL, b->next = h->head;
     if (h->head) h->head->prev = b;
@@ -163,6 +170,8 @@ static int exit_code;
 static uint32_t last_service;
 
 bool prog_running(void) { return running; }
+static char prog_name[FSX_PATH];
+const char *prog_current(void) { return running && prog_name[0] ? prog_name : NULL; }
 
 void prog_exit(int code) {
     if (!running) for (;;) tight_loop_contents();   /* never: the compiler's exit is tcc_pm_exit */
@@ -175,6 +184,7 @@ void prog_service(void) {
     if (t - last_service < 10000u) return;
     last_service = t;
     sys_poll();
+    kbd_hotkey_run();               /* Win+F12: Setup, over whatever the program shows */
     if (running && kbd_break()) {
         term_puts("\n^C\n");
         prog_exit(-1);
@@ -206,6 +216,13 @@ static void close_all(void) {
 
 int prog_call_main(int (*prog_main)(int, char **), int argc, char **argv) {
     exit_code = 0, p_errno = 0;
+    prog_name[0] = 0;
+    if (argc > 0 && argv[0]) {
+        size_t n = strlen(argv[0]);
+        if (n >= sizeof prog_name) n = sizeof prog_name - 1;
+        memcpy(prog_name, argv[0], n);
+        prog_name[n] = 0;
+    }
     running = true;
     con_in.ungot = -1, con_in.eof = 0;
     term_show_cursor(true);
@@ -482,7 +499,8 @@ static int p_stat(const char *path, struct p_stat *st) {
     char full[FSX_PATH];
     fsx_join(prog_cwd, path, full);
     FILINFO fi;
-    if (!strcmp(full, "/")) {
+    if (fsx_is_root(full)) {
+        if (!fsx_drive_ready(fsx_drive(full))) return -1;
         if (st) st->st_size = 0, st->st_mode = 0040000, st->st_mtime = 0;
         return 0;
     }

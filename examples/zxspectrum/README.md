@@ -15,6 +15,10 @@ and `Z80.c`). TinyCC has no assembler and no fixed registers, so this build uses
 core alone, which is all `z80_arm.S` does in its configuration anyway. Unoptimised, it
 runs at about 44 frames a second, almost real time.
 
+Or with gcc 2.95 on the board, in the same folder: `gcc -O2 -o zxg.elf @zx.rsp` (about two
+and a half minutes). `Z80.c` is too big for `-O2` in the board's memory, so gcc compiles it
+at `-O0` and says so; the result still runs in real time.
+
 On the board: `run zx.elf` for BASIC, or `run zx.elf "/ZX/TAP/m/game.tap"`: the tape is
 loaded by the ROM's own `LOAD ""`, which the emulator types itself once BASIC is up.
 

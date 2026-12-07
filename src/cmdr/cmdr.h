@@ -25,3 +25,7 @@ void cmdr_user_leave(void);
 void sh_exec(const char *line, char *cwd);
 /* the active panel's directory changed from the shell: the panels follow */
 extern bool sh_cwd_changed;
+/* A UF2 firmware run (frank/launch.h): checked, confirmed, written into the
+ * flash with a progress bar, started. Returns when it was not (refused,
+ * cancelled, failed). */
+void cmdr_launch_uf2(const char *path);

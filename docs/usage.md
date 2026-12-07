@@ -3,7 +3,8 @@
 ## The commander
 
 The board starts into two panels in the manner of Volkov Commander, on the
-microSD card, with a command line under them.
+microSD card, with a command line under them. The card is drive `C:`; a USB
+stick (FAT32 or exFAT) on the USB host port is drive `D:` ([below](#drives)).
 
 | Key | |
 |---|---|
@@ -25,6 +26,8 @@ microSD card, with a command line under them.
 | Ctrl+Enter | the name under the cursor to the command line |
 | Ctrl+E, Ctrl+X | the command history |
 | Alt+letter | jump to a name |
+| Alt+F1, Alt+F2 | the drive of the left, the right panel: `C:` the card, `D:` the USB stick; and unmounting the stick |
+| Win+F12 | Setup, from anywhere ([below](#setup-winf12)) |
 
 The current keyboard layout (EN or RU) shows at the end of the command line;
 Alt+Shift switches it (Ctrl+Shift or Alt+Space in the settings).
@@ -36,6 +39,8 @@ The command line takes these, as do scripts of the console:
 | Command | |
 |---|---|
 | `cd [dir]`, `cd..` | the directory |
+| `c:`, `d:` | the drive (`D:` is the USB stick) |
+| `umount` (`eject`) | unmount the USB stick, so it can be pulled out |
 | `dir [path]` (`ls`) | list files |
 | `type file` (`cat`) | show a text file |
 | `view file` | the viewer |
@@ -55,6 +60,26 @@ The command line takes these, as do scripts of the console:
 | `restart`, `bootsel` | restart the board, or into its USB bootloader |
 
 `HELP` lists them on the board.
+
+## Drives
+
+The card is `C:`. A USB stick in the USB host port (the release build's
+native port, through the hub with the keyboard) is `D:` as soon as it is
+plugged in: the other panel opens on it. FAT32 and exFAT are read and
+written; copying and moving work between the drives (a move to the other
+drive copies, then deletes). Paths go by drive letter the DOS way:
+`D:\SRC\X.C`, `copy x.c d:`.
+
+Before pulling the stick out, unmount it: Alt+F1 or Alt+F2, *Unmount the
+stick*; F9, *Unmount the USB stick*; or `umount` on the command line. The
+stick is then left alone until it is plugged in again. A stick pulled
+without that is noticed too, and the panels on it return to the card; what
+was written is on the stick, as FatFs writes through, but a file open at that
+moment is lost.
+
+On the console: `~C usb~` says what the stick is and lists its root, `~C usb
+eject~` unmounts it. The development build (the USB console) has no USB
+host, so no `D:` there.
 
 ## The IDE
 
@@ -111,10 +136,83 @@ kept in the settings and joined at every boot. On the command line: `net`
 `net get URL [FILE]`. Programs get Wi-Fi, DNS, four sockets (TCP, TLS, UDP)
 and an HTTP GET ([api.md](api.md)).
 
+## Setup (Win+F12)
+
+Win+F12 opens Setup from anywhere: the commander, the IDE, a dialog, or a
+running program, text or graphics. Over a program the program stops while
+Setup is open and goes on where it was when Setup closes. Win+F12 again or
+Esc closes it.
+
+Up and Down choose a row; Left and Right change it; Enter acts on the rows
+that do something. Changes apply at once and are saved when Setup closes.
+
+| Row | |
+|---|---|
+| Screen | 640x480 or 800x600, applied when Setup closes (not over a program's graphics) |
+| Font | VGA or Terminus |
+| Sound output | automatic, I2S DAC, PWM, HDMI only |
+| Volume | 0 to 100, in steps of 5 |
+| RU/EN keys | Alt+Shift, Ctrl+Shift or Alt+Space |
+| Hidden files | the commander shows or hides them |
+| Tab width, Tab inserts, Autoindent | the editor |
+| Boot screens | the two BIOS screens at power-on, or straight to the commander |
+| Network | the Wi-Fi: Enter scans and joins, or leaves |
+| Clock | the date and time: Enter sets them |
+| USB stick | Enter unmounts it |
+| Restart | the board, or into BOOTSEL (Left and Right choose) |
+
+Over a program's 320x240 screen the rows scroll and the network, clock
+and restart questions are not asked: restarting takes Enter twice there.
+F9, *Setup...* opens it too.
+
+## The boot screens
+
+At power-on two screens in the manner of an old AMIBIOS: the self test
+(the parts as they come up, the memory counted) and the system
+configuration table. Any key skips them; Win+F12 during them opens Setup.
+*Boot screens* in Setup, or `welcome = no` below, turns them off.
+
+## Launching firmware (UF2)
+
+Enter on a `.uf2` file in the commander, or `run game.uf2` on the command
+line, starts another firmware for the board, as frank-kickstart does: the
+UF2s it keeps in `\kickstart` work as they are. frank-dev checks the file
+(an RP2040 or RISC-V image, or one too big, is refused; a name that speaks of
+another board, such as `_m1_` on the M2, asks again), asks before writing it,
+writes it into the flash with a progress bar and starts it. Writing a file
+again only writes the sectors that changed ("Checking the flash..." until one
+does); the same file, unchanged (its size and date, and its first sector
+against the one kept), is started at once without being read again.
+
+frank-dev stays in the flash. At every power-on or reset it shows its first
+boot screen with "*game.uf2* starts in 4 seconds" over it, then starts the
+firmware. A key there brings frank-dev up instead, and the firmware is not
+started at power-on any more (`start = no` in the settings) until it is
+launched again.
+
+frank-dev keeps the top 2 MB of the 16 MB flash; a launched firmware gets
+the rest (almost 14 MB). Flashing frank-dev itself (picotool, BOOTSEL)
+forgets the launched firmware. A firmware that writes the flash near its top
+(frank-ecat's data at `0x10F00000`, frank-quake2's assets, frank-manul's and
+frank-test's settings) would overwrite frank-dev: `frank-kickstart/docs/FIRMWARE.md`
+lists which do.
+
+## When it crashes
+
+A crash of the firmware, or of a program that takes the board down with
+it, shows a blue screen: where it happened (the address, and frank-dev, the
+program running or RAM), what it was in words (a bus error at an address,
+an invalid instruction, a stack overflow, a division by zero, or a fatal
+error's message such as "Out of memory"), and the registers. The sound
+stops. The board restarts by itself after 10 seconds, or at RESET, and
+`bootinfo` on the console tells it again. A crash is not a hang: no safe
+mode after it. The same crash at every boot still ends in BOOTSEL (the boot
+guard, after three).
+
 ## The settings
 
-`/.config/frankdev/settings.ini`, written by the menus and fine to edit by
-hand (`;` starts a comment, unknown keys are ignored):
+`/.config/frankdev/settings.ini`, written by Setup and the menus and fine to
+edit by hand (`;` starts a comment, unknown keys are ignored):
 
 ```ini
 [screen]
@@ -135,6 +233,13 @@ autoindent = yes
 
 [commander]
 hidden = no             ; show hidden and dot files
+
+[boot]
+welcome = yes           ; the two BIOS screens at power-on
+firmware =              ; the UF2 launched last
+start = no              ; started at power-on after 4 s (a key there: no)
+size = 0                ; the file when it was written (size, FAT date and time)
+stamp = 0
 
 [wifi]
 ssid =

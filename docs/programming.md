@@ -69,6 +69,14 @@ dg/am_map.c dg/d_event.c ...
 links. Loading `cc1` takes about a second, compiling a file a few more; DOOM's
 89 files build in under ten minutes, Prince of Persia's 24 in about five.
 
+A huge function can be more than the board's 8 MB hold at `-O1` and up: gcc
+2.95's global register allocator needs memory by the square of a function's
+registers. Then that file is compiled again at `-O0`, the rest at the level
+asked: "gcc: Z80.c does not fit in memory at -O2: compiled at -O0" (the ZX
+Spectrum's opcode switches; it still runs in real time). cc1 runs on a 1 MB
+stack in PSRAM, under the processor's stack limit: deeper is a "Stack
+overflow" crash, not a heap written over.
+
 The language is gcc 2.95's C (C89 with GNU extensions), with frank-dev's
 additions:
 

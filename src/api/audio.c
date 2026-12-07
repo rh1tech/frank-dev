@@ -14,6 +14,8 @@
  */
 #include "audio.h"
 
+#include <string.h>
+
 #include "frank/audio.h"
 #include "frank/platform.h"
 #include "frank/video.h"
@@ -43,7 +45,16 @@ void audio_apply(void) {
 
 void audio_init(void) { audio_apply(); }
 
-const char *audio_output_name(void) { return analog >= 0 ? frank_audio_name() : "HDMI only"; }
+/* the output as people write it: "I2S", "PWM", "PCM5122" (the driver says "i2s") */
+const char *audio_output_name(void) {
+    if (analog < 0) return "HDMI only";
+    const char *n = frank_audio_name();
+    if (!strcmp(n, "i2s")) return "I2S";
+    if (!strcmp(n, "pwm")) return "PWM";
+    if (!strcmp(n, "pcm5122")) return "PCM5122";
+    if (!strcmp(n, "hdmi")) return "HDMI";
+    return n;
+}
 
 static unsigned room(void) {
     unsigned r = frank_hdmi_audio_free();

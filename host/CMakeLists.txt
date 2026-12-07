@@ -55,7 +55,7 @@ target_link_libraries(frank_dev_host PRIVATE frankdev_tcc_host frankdev_lua_host
 # the host unit tests (tests/tests.c): ctest, or build-host/frank_dev_tests
 enable_testing()
 add_executable(frank_dev_tests "${FD}/tests/tests.c"
-    "${FD}/src/ide/doc.c" "${FD}/src/ide/hl.c" "${FD}/src/util/text.c" "${FD}/src/sys/settings.c"
+    "${FD}/src/ide/doc.c" "${FD}/src/ide/hl.c" "${FD}/src/util/text.c" "${FD}/src/sys/settings.c" "${FD}/src/fs/fsx.c"
     "${SDK}/host/ff_host.c" "${SDK}/host/host_dir.c" "${CMAKE_CURRENT_LIST_DIR}/ff_strings.c")
 target_include_directories(frank_dev_tests PRIVATE ${INCS})
 target_compile_definitions(frank_dev_tests PRIVATE FRANK_HOST=1)

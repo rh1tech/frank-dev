@@ -45,8 +45,8 @@ What it can do, from the card:
    DOOM's and Prince's sources, gcc's `cc1.elf` in `/frankdev/gcc`).
    Game data is not included: DOOM wants a WAD in `/idtech1`, Prince of
    Persia its files in `/prince` ([examples/prince](examples/prince/README.md)).
-3. Boot. The commander opens on the card; F1 lists the keys, `HELP` the
-   commands.
+3. Boot. The commander opens on the card (`C:`; a USB stick in the host port
+   is `D:`); F1 lists the keys, `HELP` the commands.
 
 Two builds: the development build has the USB port as a console (and a PS/2
 keyboard); the release build (`-uart`) takes USB keyboards and mice and has

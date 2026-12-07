@@ -227,6 +227,8 @@ static void draw(uint8_t *fb) {
 
 /* ---- the keys: HID usages to the Spectrum's ---- */
 
+static bool caps_held, sym_held;     /* CAPS SHIFT, SYMBOL SHIFT: from the modifier state */
+
 static int hid_to_zx(uint8_t h) {
     if (h >= 0x04 && h <= 0x1D) return 'a' + (h - 0x04);
     if (h >= 0x1E && h <= 0x26) return '1' + (h - 0x1E);
@@ -239,7 +241,7 @@ static int hid_to_zx(uint8_t h) {
         case 0x4F: return 0x09;     /* right */
         case 0x51: return 0x0A;     /* down */
         case 0x52: return 0x0B;     /* up */
-        case 0xE1: case 0xE5: return 0x00;   /* Shift: CAPS SHIFT */
+        case 0xE1: case 0xE5: return 0x0E;   /* Shift: CAPS SHIFT */
         case 0xE0: case 0xE4: return 0x0F;   /* Ctrl: SYMBOL SHIFT */
         default: return -1;
     }
@@ -309,12 +311,26 @@ int main(int argc, char **argv) {
         while (fk_key_event(&e)) {
             if (e.down && e.hid == 0x29) quit = true;                  /* Esc */
             else if (e.down && e.hid == 0x45) machine_init(zx);        /* F12 */
-            else {
+            else if (e.hid < 0xE0) {
                 const int k = hid_to_zx(e.hid);
                 if (k >= 0) {
                     if (e.down) zx_key_down(zx, k);
                     else zx_key_up(zx, k);
                 }
+            }
+            /* CAPS SHIFT and SYMBOL SHIFT follow the modifiers every event
+             * carries, not the Shift and Ctrl keys' own events: one of those
+             * missed (a keyboard, a hub) left SYMBOL SHIFT up and Ctrl+P typed P */
+            const bool cs = (e.mods & FK_MOD_SHIFT) != 0, ss = (e.mods & FK_MOD_CTRL) != 0;
+            if (cs != caps_held) {
+                caps_held = cs;
+                if (cs) zx_key_down(zx, 0x0E);
+                else zx_key_up(zx, 0x0E);
+            }
+            if (ss != sym_held) {
+                sym_held = ss;
+                if (ss) zx_key_down(zx, 0x0F);
+                else zx_key_up(zx, 0x0F);
             }
         }
         /* one Spectrum frame (20 ms) in eight bursts; the beeper paces it. Every burst's
@@ -334,8 +350,10 @@ int main(int argc, char **argv) {
     }
     const unsigned long long t = fk_time_us() - t0;
     fk_gfx_mode(0, 0);
-    printf("zx: %u frames in %llu ms (%u.%u frames a second, 50 is real time)\n", frames, t / 1000,
-           (unsigned)(frames * 1000000ull / (t ? t : 1)), (unsigned)(frames * 10000000ull / (t ? t : 1) % 10));
+    /* 32-bit values only: gcc 2.95 on the board passes a long long to a
+     * variadic function where the firmware's printf does not look for it */
+    const unsigned ms = (unsigned)(t / 1000), tenths = (unsigned)(frames * 10000000ull / (t ? t : 1));
+    printf("zx: %u frames in %u ms (%u.%u frames a second, 50 is real time)\n", frames, ms, tenths / 10, tenths % 10);
     if (G->tap) fclose(G->tap);
     return 0;
 }

@@ -24,6 +24,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "api/prog.h"
 #include "cc.h"
 #include "fkas.h"
 #include "ff.h"
@@ -32,7 +33,11 @@
 #include "term/term.h"
 
 #define MAXFILES 160
-#define GCC295_STACK (256 * 1024)   /* cc1's: 25 KB for most of DOOM, over 64 KB for sha1.c at -O1 */
+/* cc1's stack: 25 KB for most of DOOM, over 64 KB for sha1.c at -O1, over
+ * 256 KB for the ZX Spectrum's Z80.c at -O2 (its one huge opcode switch:
+ * the stack limit stopped it, "Stack overflow"). In PSRAM; less when there
+ * is not that much (cc_run_stack). */
+#define GCC295_STACK (1024 * 1024)
 #define MAXOPTS 40
 #define MAXARGS 400
 
@@ -300,7 +305,22 @@ static int gcc_main(const char *cwd, int argc, char **argv) {
             v[n++] = path_s;
             v[n] = NULL;
             if (verbose) step("gcc: cc1 %s %s\n", opt, files[k]);
-            const int r = cc_run_stack("/", n, v, GCC295_STACK);
+            heap_failed = false;
+            int r = cc_run_stack("/", n, v, GCC295_STACK);
+            if (r && heap_failed && strcmp(opt, "-O0")) {
+                /* out of memory, not an error in the source: gcc 2.95's global
+                 * register allocator (-O1 and up) needs memory by the square
+                 * of a function's registers, more than the board has for a
+                 * huge one (the Spectrum's Z80.c, 8 MB). This file at -O0. */
+                term_printf("gcc: %s does not fit in memory at %s: compiled at -O0\n", files[k], opt);
+                v[2] = "-O0";
+                int m = 3;                  /* drop the -f options: -O0 takes none */
+                while (m < n && !strncmp(v[m], "-f", 2)) m++;
+                memmove(&v[3], &v[m], (size_t)(n - m + 1) * sizeof v[0]);
+                n -= m - 3;
+                heap_failed = false;
+                r = cc_run_stack("/", n, v, GCC295_STACK);
+            }
             f_unlink(path_i);
             if (r) {
                 errors++;

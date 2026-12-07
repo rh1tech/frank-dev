@@ -106,6 +106,9 @@ static void cmd_prog(const char *a) {
     printf("prog: loader reads %lu (%lu bytes) %lu us, reallocs %lu (%lu bytes) %lu us\n",
            (unsigned long)cc_stat_read_n, (unsigned long)cc_stat_read_bytes, (unsigned long)cc_stat_read_us,
            (unsigned long)cc_stat_realloc_n, (unsigned long)cc_stat_realloc_bytes, (unsigned long)cc_stat_realloc_us);
+    printf("prog: compiler heap %lu KB in %u blocks (peak %lu KB), program heap %lu KB in %u blocks (peak %lu KB)\n",
+           (unsigned long)(cc_heap.bytes / 1024), cc_heap.blocks, (unsigned long)(cc_heap.peak / 1024),
+           (unsigned long)(prog_heap.bytes / 1024), prog_heap.blocks, (unsigned long)(prog_heap.peak / 1024));
     for (int i = 0; i < n_ranges; i++)
         printf("prog: code %08lx..%08lx (%lu bytes)\n", (unsigned long)ranges[i].lo, (unsigned long)ranges[i].hi,
                (unsigned long)(ranges[i].hi - ranges[i].lo));

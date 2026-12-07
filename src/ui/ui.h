@@ -82,6 +82,8 @@ typedef struct {
 void ui_progress_open(ui_progress_t *p, const char *title);
 /* frac 0..1000; returns false once Esc was pressed (and confirmed) */
 bool ui_progress_update(ui_progress_t *p, const char *line1, const char *line2, int frac);
+/* the same for what cannot be stopped halfway (writing the flash): keys are dropped */
+void ui_progress_show(ui_progress_t *p, const char *line1, const char *line2, int frac);
 void ui_progress_close(ui_progress_t *p);
 
 /* the bottom line of function keys: labels[i] for F1..F10 (NULL: empty) */

@@ -38,6 +38,11 @@ Changed here:
   low), nor did the 32-bit `add`/`sub` forms (high registers, constants over 255). Now
   `adds.w`/`subs.w`/`rsbs.w`, and only the 16-bit immediate forms, which set it (marked
   `TCC_FRANK`).
+- `tccrun.c`, `tcc_run`: once the sections are copied into the run's memory and the
+  constructors have run, the sections' own buffers are freed before `main` (the symbol
+  table, its strings and hash stay for the destructors' lookup). A program loaded from a
+  big object no longer sits in memory twice: gcc 2.95's `cc1` (1.4 MB) left `Z80.c` too
+  little to compile in (marked `TCC_FRANK`).
 - `tcc.c`: `pico_tcc_csub` only with `TCC_IS_NATIVE`: the desktop build (`host/`) compiles
   TinyCC as a cross compiler, without `tccrun.c`.
 

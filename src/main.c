@@ -22,6 +22,7 @@
 
 #include "pico.h"
 #include "frank/platform.h"
+#include "frank/input.h"
 #include "frank/storage.h"
 #include "pico/stdlib.h"
 
@@ -33,7 +34,9 @@
 #include "sys/clock.h"
 #include "sys/settings.h"
 #include "sys/sys.h"
+#include "sys/welcome.h"
 #include "term/term.h"
+#include "ui/setup.h"
 #include "util/text.h"
 #include "video/vid.h"
 
@@ -95,6 +98,24 @@ static void cmd_net(const char *a) {
     net_debug(&n, &l);
     printf("net: %lu bytes from the module, the last line \"%s\"\n", (unsigned long)n, l);
 }
+
+static void cmd_keys(const char *a) {
+    (void)a;
+    static const char *const names[] = {"none seen", "USB", "PS/2"};
+    printf("keyboard: %s\n", names[frank_input_keyboard() % 3]);
+    frank_input_report();
+}
+
+#ifndef FRANK_HOST
+/* "~C crash [fault|panic]~": the blue screen, for the bench */
+static void cmd_crash(const char *a) {
+    while (*a == ' ') a++;
+    if (!strncmp(a, "panic", 5)) panic("Out of memory (a test: ~C crash panic~)");
+    printf("crash: a fault at address 0\n");
+    stdio_flush();
+    *(volatile uint32_t *)0x00000000u = 0xDEADu;     /* the boot ROM: a bus error */
+}
+#endif
 
 static void cmd_mode(const char *a) { sys_request_res(atoi(a) == 800 ? VID_800x600 : VID_640x480); }
 
@@ -177,6 +198,18 @@ static void cmd_get(const char *a) {
     printf("GET END %08lx\n", (unsigned long)sum);
 }
 
+/* "spi" -> "SPI", "i2s" -> "I2S": the drivers' names as the boot screen shows them */
+static const char *sd_upper(const char *s) {
+    static char b[2][24];
+    static int k;
+    char *o = b[k ^= 1];
+    int i = 0;
+    for (; s[i] && i < 23; i++) o[i] = (char)(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]);
+    o[i] = 0;
+    return o;
+}
+static const char *sd_name(void) { return sd_upper(frank_sd_driver()); }
+
 int main(void) {
     frank_init(FW_NAME, FW_VERSION);
     frank_console_add("screen", cmd_screen, "the text screen as text (UTF-8)");
@@ -184,6 +217,10 @@ int main(void) {
     frank_console_add("type", cmd_type, "TEXT: typed (UTF-8; \\r Enter, \\t Tab)");
     frank_console_add("net", cmd_net, "the network: the module, the Wi-Fi, the address");
     frank_console_add("gfx", cmd_gfx, "the graphics mode, and PSRAM rows not ready in time");
+    frank_console_add("keys", cmd_keys, "the keyboard as far as the input driver knows, the last events");
+#ifndef FRANK_HOST
+    frank_console_add("crash", cmd_crash, "[fault|panic]: crash on purpose (the blue screen; the board restarts)");
+#endif
     frank_console_add("mode", cmd_mode, "640|800: the screen's resolution");
     frank_console_add("get", cmd_get, "PATH: a file from the card as hex lines (tools/download.py)");
     frank_console_add("put", cmd_put, "PATH SIZE: a file to the card, then SIZE bytes (tools/upload.py)");
@@ -197,14 +234,41 @@ int main(void) {
     if (cfg.res == 800) vid_set_res(VID_800x600);
     vid_set_font(cfg.font);
     kbd_set_switch(cfg.kbd_switch);
+
+    /* the first boot screen, the parts as they come up */
+    welcome_begin();
+    if (sd == FR_OK) {
+        FATFS *f;
+        DWORD fre;
+        f_getfree("", &fre, &f);
+        welcome_line("Checking SD card (%s) .. %s, %lu MB", sd_name(),
+                     f->fs_type == FS_EXFAT ? "exFAT" : f->fs_type == FS_FAT32 ? "FAT32" : "FAT",
+                     (unsigned long)((unsigned long long)(f->n_fatent - 2) * f->csize * 512 >> 20));
+    } else {
+        welcome_line("Checking SD card (%s) .. not found (%d)", sd_name(), sd);
+    }
     clock_init();
+    frank_rtc_time_t t;
+    if (clock_now(&t)) welcome_line("Real-Time Clock %s .. %04u-%02u-%02u %02u:%02u", clock_chip(), t.year, t.mon, t.day, t.hour, t.min);
+    else welcome_line("Real-Time Clock %s .. not set", clock_chip());
     sys_init();
     guard_init();
     audio_init();
+    if (!strcmp(audio_output_name(), "HDMI only")) welcome_line("Sound .. HDMI only");
+    else welcome_line("Sound .. HDMI and %s", audio_output_name());
     net_init();
+    welcome_line("Network module (ESP-01) .. reset");
+#if FRANK_USB_HOST
+    welcome_line("USB host .. %s, keyboard, mouse, stick (D:)", FRANK_USB_HOST == 2 ? "PIO-USB" : "native port");
+#else
+    welcome_line("USB host .. none in this build (USB console)");
+#endif
+    kbd_set_hotkey(setup_open);         /* Win+F12, from anywhere from now on */
 
     frank_watchdog_start(4000);
     frank_boot_ok();
     if (sd != FR_OK) printf("SD: not mounted (%d)\n", sd);
+    welcome_launch();                   /* a launched firmware: 4 s, then it (a key: frank-dev) */
+    welcome_end();                      /* the memory count, then the configuration table */
     cmdr_run();
 }

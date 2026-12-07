@@ -30,7 +30,8 @@
 
 /* the font in use, in SRAM (the interrupt must never wait for flash): a copy
  * of one of the two in flash, which have the same glyphs in the same order */
-static uint32_t font_bits[FONT_GLYPHS * 16] __attribute__((aligned(4)));
+/* the font in use, then VID_USER_GLYPHS glyphs of the firmware's own (the logo) */
+static uint32_t font_bits[(FONT_GLYPHS + VID_USER_GLYPHS) * 16] __attribute__((aligned(4)));
 static int font_now = -1;
 
 /* ---- state shared with the renderer (SRAM) ---- */
@@ -256,6 +257,12 @@ uint16_t vid_glyph(uint32_t cp) {
 
 uint32_t vid_glyph_cp(uint16_t g) { return g < FONT_GLYPHS ? font_cp[g] : 0xFFFD; }
 int vid_glyph_count(void) { return FONT_GLYPHS; }
+
+uint16_t vid_user_glyph(int i) { return (uint16_t)(FONT_GLYPHS + (i < 0 ? 0 : i >= VID_USER_GLYPHS ? VID_USER_GLYPHS - 1 : i)); }
+void vid_set_user_glyph(int i, const uint32_t rows[16]) {
+    if (i < 0 || i >= VID_USER_GLYPHS) return;
+    for (int r = 0; r < 16; r++) font_bits[(FONT_GLYPHS + i) * 16 + r] = rows[r];
+}
 bool vid_has_glyph(uint32_t cp) { return cp == 0xFFFD || vid_glyph(cp) != 0; }
 
 static void apply_res(vid_res_t res) {
@@ -294,8 +301,22 @@ void vid_init(vid_res_t res) {
     apply_res(res);
 }
 
-void vid_core1_main(void) {
+static volatile bool video_on;
+
+bool vid_crash_text(void) {
+    if (!video_on) return false;
+    gfx_next = NULL;
+    gfx_fb = NULL;                      /* the line IRQ shows the cells from the next line on */
+    __dmb();
+    want_on = false;
+    return true;
+}
+
+/* in RAM, as everything core 1 runs: the flash goes away while a UF2 is
+ * written into it (frank/launch.h), and the picture must not */
+void __not_in_flash_func(vid_core1_main)(void) {
     frank_video_start();                /* the line IRQ on this core */
+    video_on = true;
     for (;;) {
         if (rowcache) prefetch();
         else __wfi();
@@ -419,6 +440,11 @@ void vid_gfx_close(void) {
 void vid_gfx_end(void) { vid_gfx_close(); }
 
 const vid_gfx_t *vid_gfx(void) { return gfx_fb ? &gfx : NULL; }
+uint8_t *vid_gfx_shown(bool *psram) {
+    uint8_t *s = gfx_fb;
+    if (psram) *psram = s && (s == gfx_bufs[1] ? gfx_psram[1] : gfx_psram[0]);
+    return s;
+}
 uint8_t *vid_gfx_fb(void) { return gfx_fb ? gfx.fb : NULL; }
 
 uint8_t *vid_gfx_double(void) {

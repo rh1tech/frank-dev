@@ -21,6 +21,10 @@ typedef struct {
     bool use_tabs;          /* Tab inserts a tab character */
     bool autoindent;
     bool show_hidden;       /* commander: hidden and dot files */
+    bool welcome;           /* the two boot screens */
+    char launch[256];       /* the UF2 launched last (frank/launch.h), "" for none */
+    bool launch_auto;       /* started at every boot after a countdown (a key there turns it off) */
+    unsigned long launch_size, launch_stamp;   /* the file then: its size, FAT date << 16 | time */
     char wifi_ssid[33];
     char wifi_pass[65];
 } config_t;

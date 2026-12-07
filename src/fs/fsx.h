@@ -6,8 +6,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Paths are UTF-8 as FatFs takes them (FF_LFN_UNICODE 2), absolute, '/'
- * separated, without the volume: "/", "/src/games". The user sees and types
- * them DOS-style: "C:\SRC\GAMES"; fsx_join takes either form.
+ * separated: the card's without a volume ("/", "/src/games"), a USB stick's
+ * with FatFs's volume 1 ("1:/", "1:/src"). The user sees and types them
+ * DOS-style: "C:\SRC\GAMES", "D:\SRC"; fsx_join takes either form.
  */
 #pragma once
 
@@ -18,10 +19,26 @@
 
 #define FSX_PATH 256
 
+/* the drives: 0 the card (C:), 1 a USB stick (D:, frank-sdk usb_msc.c) */
+#define FSX_DRIVES 2
+int fsx_drive(const char *path);         /* 0 for "/x", 1 for "1:/x" */
+const char *fsx_root(int drive);          /* "/" or "1:/" */
+bool fsx_is_root(const char *path);
+char fsx_letter(int drive);               /* 'C', 'D' */
+/* the drive can be used (the card: mounted at boot; the stick: plugged in and mounted) */
+bool fsx_drive_ready(int drive);
+/* From the main loop (never inside a file operation): a stick that came is
+ * mounted, one that went unmounted. Returns the drive that changed, +1 come
+ * / -1 gone, as (drive + 1) * sign; 0 for no change. */
+int fsx_drives_poll(void);
+/* unmount a removable drive on request (the stick; the card cannot be) */
+void fsx_drive_eject(int drive);
+
 /* base + rel -> out (absolute, normalised: "." and ".." resolved). rel may be
- * absolute ("/x", "\x", "C:\x", "C:x"), relative, UTF-8. */
+ * absolute on base's drive ("/x", "\x"), on another ("D:\x", "d:x", "1:/x"),
+ * or relative; UTF-8. */
 void fsx_join(const char *base, const char *rel, char *out);
-/* "/src/x" -> "C:\src\x" (the case is kept) */
+/* "/src/x" -> "C:\src\x", "1:/x" -> "D:\x" (the case is kept) */
 void fsx_display(const char *path, char *out, int cap);
 /* the last element of a path ("" for "/") */
 const char *fsx_name(const char *path);
@@ -68,7 +85,7 @@ typedef struct {
     uint64_t bytes;
 } fsx_op_t;
 FRESULT fsx_copy(fsx_op_t *op, const char *src, const char *dst);
-/* rename when it can, copy and delete when it must (not across volumes here) */
+/* rename on one drive; copy and delete from one drive to another */
 FRESULT fsx_move(fsx_op_t *op, const char *src, const char *dst);
 /* delete a file or a directory with everything in it */
 FRESULT fsx_delete(fsx_op_t *op, const char *path);

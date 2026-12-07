@@ -47,11 +47,22 @@ static uint32_t ru_upper(uint32_t c) {
     return c;
 }
 
+static void (*hotkey_fn)(void);
+static volatile bool hotkey_pending;
+static bool hotkey_running;
+
+void kbd_set_hotkey(void (*fn)(void)) { hotkey_fn = fn; }
+
 static void on_hid(uint8_t hid, uint8_t hmods) {
     uint8_t mods = 0;
     if (hmods & 0x22) mods |= KMOD_SHIFT;
     if (hmods & 0x11) mods |= KMOD_CTRL;
     if (hmods & 0x44) mods |= KMOD_ALT;
+    if (hmods & 0x88) mods |= KMOD_GUI;
+    if (hid == 0x45 && (mods & KMOD_GUI)) {       /* Win+F12: Setup */
+        hotkey_pending = true;
+        return;
+    }
     kbd_key_t k = {0, mods, hid};
     if (hid >= 0x04 && hid <= 0x38) {
         const int i = hid - 0x04;
@@ -110,7 +121,8 @@ static kbd_raw_t raw[RAWLEN];
 static volatile unsigned rh, rt;
 
 static uint8_t to_kmod(uint8_t hmods) {
-    return (uint8_t)(((hmods & 0x22) ? KMOD_SHIFT : 0) | ((hmods & 0x11) ? KMOD_CTRL : 0) | ((hmods & 0x44) ? KMOD_ALT : 0));
+    return (uint8_t)(((hmods & 0x22) ? KMOD_SHIFT : 0) | ((hmods & 0x11) ? KMOD_CTRL : 0) | ((hmods & 0x44) ? KMOD_ALT : 0) |
+                     ((hmods & 0x88) ? KMOD_GUI : 0));
 }
 
 static void raw_put(uint8_t hid, bool down, uint8_t hmods) {
@@ -120,6 +132,7 @@ static void raw_put(uint8_t hid, bool down, uint8_t hmods) {
 }
 
 bool kbd_raw_get(kbd_raw_t *e) {
+    kbd_hotkey_run();
     if (rh == rt) return false;
     *e = raw[rt % RAWLEN];
     rt++;
@@ -192,7 +205,26 @@ void kbd_poll(void) {
     repeat_poll();
 }
 
+bool kbd_hotkey_run(void) {
+    if (!hotkey_pending || hotkey_running) return false;
+    hotkey_pending = false;
+    if (!hotkey_fn) return false;
+    hotkey_running = true;
+    hotkey_fn();
+    hotkey_running = false;
+    hotkey_pending = false;         /* the Win+F12 that closed it */
+    kbd_flush();                    /* what was typed in it is not for the screen behind */
+    return true;
+}
+
+bool kbd_hotkey_take(void) {
+    const bool p = hotkey_pending;
+    hotkey_pending = false;
+    return p;
+}
+
 bool kbd_get(kbd_key_t *k) {
+    kbd_hotkey_run();
     if (qh == qt) return false;
     *k = q[qt % QLEN];
     qt++;
@@ -245,18 +277,31 @@ static uint8_t hid_of(uint32_t code) {
 }
 
 void kbd_push(uint32_t code, uint8_t mods) {
+    if (code == KEY_F12 && (mods & KMOD_GUI)) {       /* "key w-f12": Setup */
+        hotkey_pending = true;
+        return;
+    }
     if (code == 'c' && (mods & KMOD_CTRL)) break_seen = true;
     put((kbd_key_t){code, mods, 0});
     const uint8_t hid = hid_of(code);
     if (!hid) return;
     const uint8_t hmods = (uint8_t)(((mods & KMOD_SHIFT) || (code >= 'A' && code <= 'Z') ? 0x02 : 0) |
                                     ((mods & KMOD_CTRL) ? 0x01 : 0) | ((mods & KMOD_ALT) ? 0x04 : 0));
+    /* the modifiers as keys of their own, down before the key and up after it,
+     * as a keyboard sends them: programs that read held keys see Ctrl itself */
+    static const uint8_t mod_hid[4] = {0xE1, 0xE0, 0xE2, 0xE3};   /* Shift, Ctrl, Alt, GUI */
+    const uint8_t want = (uint8_t)(mods | ((hmods & 0x02) ? KMOD_SHIFT : 0));
+    for (int m = 0; m < 4; m++)
+        if (want & (1 << m)) raw_put(mod_hid[m], true, hmods);
     raw_put(hid, true, hmods);
-    for (int i = 0; i < 8; i++)
-        if (!ups[i].hid) {
-            ups[i].hid = hid, ups[i].hmods = hmods, ups[i].at = time_us_32() + 150000u;
-            break;
-        }
+    const uint32_t at = time_us_32() + 150000u;
+    int slot = 0;
+    for (int m = -1; m < 4; m++) {                 /* the key first, then its modifiers */
+        if (m >= 0 && !(want & (1 << m))) continue;
+        while (slot < 8 && ups[slot].hid) slot++;
+        if (slot == 8) break;
+        ups[slot].hid = m < 0 ? hid : mod_hid[m], ups[slot].hmods = hmods, ups[slot].at = at;
+    }
 }
 
 static void release_injected(void) {
@@ -283,6 +328,7 @@ bool kbd_push_name(const char *s) {
         if (!strncmp(s, "c-", 2)) mods |= KMOD_CTRL;
         else if (!strncmp(s, "a-", 2)) mods |= KMOD_ALT;
         else if (!strncmp(s, "s-", 2)) mods |= KMOD_SHIFT;
+        else if (!strncmp(s, "w-", 2)) mods |= KMOD_GUI;
         else break;
         s += 2;
     }
@@ -313,7 +359,7 @@ const char *kbd_name(const kbd_key_t *k, char *buf, int n) {
         else snprintf(one, sizeof one, "0x%lX", (unsigned long)k->code);
         base = one;
     }
-    snprintf(buf, (size_t)n, "%s%s%s%s", k->mods & KMOD_CTRL ? "c-" : "", k->mods & KMOD_ALT ? "a-" : "",
-             k->mods & KMOD_SHIFT && !KEY_IS_CHAR(k->code) ? "s-" : "", base);
+    snprintf(buf, (size_t)n, "%s%s%s%s%s", k->mods & KMOD_CTRL ? "c-" : "", k->mods & KMOD_ALT ? "a-" : "",
+             k->mods & KMOD_GUI ? "w-" : "", k->mods & KMOD_SHIFT && !KEY_IS_CHAR(k->code) ? "s-" : "", base);
     return buf;
 }
