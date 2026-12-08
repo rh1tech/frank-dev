@@ -51,6 +51,10 @@ static void set(const char *sec, const char *k, const char *v) {
     else if (!strcasecmp(sec, "wifi") && !strcasecmp(k, "password")) snprintf(cfg.wifi_pass, sizeof cfg.wifi_pass, "%s", v);
     else if (!strcasecmp(sec, "time") && !strcasecmp(k, "zone")) cfg.tz_min = tz_parse(v);
     else if (!strcasecmp(sec, "time") && !strcasecmp(k, "ntp")) cfg.ntp_boot = yes(v);
+    else if (!strcasecmp(sec, "uf2") && !strcasecmp(k, "target")) snprintf(cfg.uf2_target, sizeof cfg.uf2_target, "%s", v);
+    else if (!strcasecmp(sec, "uf2") && !strcasecmp(k, "cpu")) cfg.uf2_cpu = clampi(atoi(v), 0, 504);
+    else if (!strcasecmp(sec, "uf2") && !strcasecmp(k, "psram")) cfg.uf2_psram = clampi(atoi(v), 0, 168);
+    else if (!strcasecmp(sec, "uf2") && !strcasecmp(k, "flash")) cfg.uf2_flash = clampi(atoi(v), 0, 133);
 }
 
 /* "+3", "-5:30", "+05:45", "UTC+2" as minutes east of UTC */
@@ -137,7 +141,10 @@ bool config_save(void) {
     char tz[12];
     tz_text(cfg.tz_min, tz);
     f_printf(&f, "[time]\nzone = %s              ; hours (and minutes) east of UTC: +3, -5, +5:30\n", tz);
-    f_printf(&f, "ntp = %s              ; the clock set from the internet at boot\n", cfg.ntp_boot ? "yes" : "no");
+    f_printf(&f, "ntp = %s              ; the clock set from the internet at boot\n\n", cfg.ntp_boot ? "yes" : "no");
+    f_printf(&f, "[uf2]\ntarget = %s          ; Make firmware's last board (empty: this one)\n", cfg.uf2_target);
+    f_printf(&f, "cpu = %d\npsram = %d\nflash = %d           ; its clocks, MHz (0: the board's own)\n", cfg.uf2_cpu,
+             cfg.uf2_psram, cfg.uf2_flash);
     const bool ok = f_close(&f) == FR_OK;
     return ok;
 }

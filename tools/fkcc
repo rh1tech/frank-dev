@@ -8,7 +8,7 @@ calls with FPU code, as the firmware is built) against the headers the board
 compiles with (src/cc/include), then everything is merged into one
 relocatable object (ld -r) that the board links when it runs it: `run OUT.elf`.
 Every symbol the program needs and does not define is checked against the
-firmware's export list (src/api/*.c, src/net/*.c): a missing one is
+firmware's export list (src/api/*.c, src/net/*.c, src/media/*.c): a missing one is
 an error here, not on the board.
 
 Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
@@ -31,9 +31,9 @@ CFLAGS = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=softfp", "-mfpu=fpv5-sp-d1
 
 def exports():
     """The names the firmware gives programs, read from its sources: the X("name", f)
-    tables of src/api/*.c, src/net/*.c and src/cc/*.c, and exports.c's C library list."""
+    tables of src/api/*.c, src/net/*.c, src/cc/*.c and src/media/*.c, and exports.c's C library list."""
     names = set()
-    for d in ("api", "net", "cc"):
+    for d in ("api", "net", "cc", "media"):
         dd = os.path.join(ROOT, "src", d)
         for f in sorted(os.listdir(dd)) if os.path.isdir(dd) else []:
             if f.endswith(".c"):

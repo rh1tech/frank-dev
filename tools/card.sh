@@ -1,10 +1,12 @@
 #!/bin/bash
 # frank-dev — the examples onto the board's card, under /frankdev:
 #   tools/card.sh [PORT]
-# games/, demos/, lua/, utils/ keep their names; the rest of examples/ goes to
+# games/, demos/, lua/, utils/ keep their names (a game in a directory of its
+# own, games/zopa, goes whole); the rest of examples/ goes to
 # /frankdev/examples, the ZX Spectrum's sources to /frankdev/zx, DOOM's and
 # Prince of Persia's to /frankdev/src (gcc @doom.gcc, gcc @prince.gcc there),
-# gcc 2.95.3's cc1 to /frankdev/gcc.
+# gcc 2.95.3's cc1 to /frankdev/gcc; the players for other boards (tools/players.sh)
+# to /frankdev/players.
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
 cd "$(dirname "$0")/.."
@@ -12,7 +14,10 @@ PORT=${1:-$(ls /dev/cu.usbmodem*01 2>/dev/null | head -1)}
 PY=${FRANK_SDK:-frank-sdk}/mcp/.venv/bin/python
 put() { "$PY" tools/upload.py "$1" "$2" "$PORT" | tail -1; }
 for d in games demos lua utils; do
-    for f in examples/$d/*; do put "$f" "/frankdev/$d/$(basename "$f")"; done
+    for f in examples/$d/*; do
+        if [ -d "$f" ]; then "$PY" tools/uploaddir.py "$f" "/frankdev/$d/$(basename "$f")" "$PORT" | tail -1
+        else put "$f" "/frankdev/$d/$(basename "$f")"; fi
+    done
 done
 for f in examples/*.c examples/*.lua examples/README.md; do put "$f" "/frankdev/examples/$(basename "$f")"; done
 for f in examples/zxspectrum/*.c examples/zxspectrum/*.h examples/zxspectrum/zx.rsp; do
@@ -29,3 +34,6 @@ if command -v arm-none-eabi-gcc >/dev/null; then
 fi
 "$PY" tools/uploaddir.py examples/doom /frankdev/src/doom "$PORT" --skip doom.elf | tail -1
 "$PY" tools/uploaddir.py examples/prince /frankdev/src/prince "$PORT" | tail -1
+# the players for other boards (Make firmware's choice of board), when tools/players.sh has made them
+[ -f build-players/out/players.txt ] && "$PY" tools/uploaddir.py build-players/out /frankdev/players "$PORT" | tail -1
+exit 0

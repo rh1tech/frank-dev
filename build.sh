@@ -1,6 +1,6 @@
 #!/bin/bash
 # frank-dev — build for one board: ./build.sh [BOARD] [-clean] [-uart]
-#   BOARD: M2 (default M2), or HOST (SDL2 on this machine: host/, with the unit tests)
+#   BOARD: M2 (default), M1, NA, Z0, FZ, FN, OL, or HOST (SDL2 on this machine: host/, with the unit tests)
 #   -uart: the console on the UART and the native USB port a host (USB keyboards):
 #          the release build, in build-<board>-uart
 #   -pio:  HDMI through PIO (frank-sdk hdmi_pio) instead of HSTX, in build-<board>-pio

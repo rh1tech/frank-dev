@@ -24,6 +24,22 @@
 #include "cc.h"
 #include "ff.h"
 #include "frank/platform.h"
+#ifndef FRANK_HOST
+#include "pico.h"   /* the board: FRANK_BOARD_ID, its clocks */
+#endif
+#ifndef FRANK_BOARD_ID   /* the desktop build */
+#define FRANK_BOARD_ID "PC"
+#define FRANK_BOARD_NAME "the desktop build"
+#endif
+#ifndef FRANK_CPU_MHZ
+#define FRANK_CPU_MHZ 504
+#endif
+#ifndef FRANK_PSRAM_MHZ
+#define FRANK_PSRAM_MHZ 133
+#endif
+#ifndef FRANK_FLASH_MHZ
+#define FRANK_FLASH_MHZ 66
+#endif
 #include "fs/fsx.h"
 #include "player/inflate.h"
 #include "player/player.h"
@@ -63,8 +79,82 @@ uint32_t uf2_player_bytes(bool lua) {
     return raw_size(lua ? player_lua_z : player_c_z);
 }
 
-/* the player's image, inflated into PSRAM (freed by the caller) */
-static uint8_t *player_image(bool lua, uint32_t *size) {
+/* ---- the boards ---- */
+
+static const char *own_video(void) {
+#if FRANKDEV_VIDEO_VGA
+    return "vga";
+#elif FRANKDEV_VIDEO_PIO
+    return "hdmi-pio";
+#else
+    return "hdmi";
+#endif
+}
+
+/* players.txt: a line a board and video, made by tools/players.sh:
+ *   M1 vga 4096 504 133 66 Murmulator 1 pinout, Pico 2 (M1P2)|VGA
+ *   (board, video, flash KB, CPU MHz, PSRAM MHz, flash MHz, name|video's name);
+ * '#' starts a comment */
+int uf2_boards(uf2_board_t *out, int max) {
+    int n = 0;
+    if (max < 1) return 0;
+    uf2_board_t *b = &out[n++];
+    memset(b, 0, sizeof *b);
+    snprintf(b->board, sizeof b->board, "%s", FRANK_BOARD_ID);
+    snprintf(b->video, sizeof b->video, "%s", own_video());
+    snprintf(b->name, sizeof b->name, "%s", FRANK_BOARD_NAME);
+    snprintf(b->video_name, sizeof b->video_name, "%s, built in", !strcmp(b->video, "vga") ? "VGA" : !strcmp(b->video, "hdmi-pio") ? "HDMI (PIO)" : "HDMI");
+#if defined(PICO_FLASH_SIZE_BYTES) && defined(FRANK_LAUNCHER_KB)   /* below frank-dev: launched from the card */
+    b->flash_kb = (uint32_t)(PICO_FLASH_SIZE_BYTES) / 1024u - FRANK_LAUNCHER_KB - 4u;
+#else
+    b->flash_kb = 14u * 1024u - 4u;
+#endif
+    b->cpu_mhz = FRANK_CPU_MHZ, b->psram_mhz = FRANK_PSRAM_MHZ, b->flash_mhz = FRANK_FLASH_MHZ;
+    FIL f;
+    if (f_open(&f, UF2_PLAYERS_DIR "/players.txt", FA_READ) != FR_OK) return n;
+    char line[160];
+    while (n < max && f_gets(line, sizeof line, &f)) {
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
+        uf2_board_t t;
+        memset(&t, 0, sizeof t);
+        int used = 0;
+        if (sscanf(line, "%3s %11s %u %u %u %u %n", t.board, t.video, &t.flash_kb, &t.cpu_mhz, &t.psram_mhz, &t.flash_mhz, &used) < 6)
+            continue;
+        char *rest = line + used, *bar = strchr(rest, '|');
+        rest[strcspn(rest, "\r\n")] = 0;
+        if (bar) *bar = 0, snprintf(t.video_name, sizeof t.video_name, "%s", bar + 1);
+        snprintf(t.name, sizeof t.name, "%s", rest);
+        snprintf(t.id, sizeof t.id, "%s-%s", t.board, t.video);
+        char path[FSX_PATH];
+        snprintf(path, sizeof path, UF2_PLAYERS_DIR "/%s-c.z", t.id);
+        if (!fsx_exists(path)) continue;
+        out[n++] = t;
+    }
+    f_close(&f);
+    return n;
+}
+
+/* the player's image, inflated into PSRAM (freed by the caller): the one
+ * built in (id ""), or a board's from the card */
+static uint8_t *player_image(const char *id, bool lua, uint32_t *size) {
+    if (id && id[0]) {
+        char path[FSX_PATH];
+        snprintf(path, sizeof path, UF2_PLAYERS_DIR "/%s-%s.z", id, lua ? "lua" : "c");
+        FIL f;
+        if (f_open(&f, path, FA_READ) != FR_OK) return NULL;
+        const uint32_t zn = (uint32_t)f_size(&f);
+        uint8_t *z = zn > 8 && zn < 4u * 1024 * 1024 ? frank_psram_malloc(zn) : NULL;
+        UINT got = 0;
+        if (z && (f_read(&f, z, zn, &got) != FR_OK || got != zn)) free(z), z = NULL;
+        f_close(&f);
+        if (!z) return NULL;
+        *size = raw_size(z);
+        uint8_t *img = *size < 8u * 1024 * 1024 ? frank_psram_malloc(*size) : NULL;
+        if (img && (inflate_raw(z + 8, zn - 8, img, *size) != (long)*size || player_crc32(0, img, *size) != le32(z + 4)))
+            free(img), img = NULL;
+        free(z);
+        return img;
+    }
     const uint8_t *z = lua ? player_lua_z : player_c_z;
     const uint32_t zn = lua ? player_lua_z_size : player_c_z_size;
     *size = raw_size(z);
@@ -130,14 +220,15 @@ static const char *measure(const char *path, uint32_t *size, uint32_t *crc) {
 
 /* the player, the gap, the header, the program */
 static const char *write_uf2(const uint8_t *player, uint32_t player_size, const char *prog, const char *out,
-                             const player_app_t *hdr, void (*progress)(uint32_t, uint32_t, void *), void *ctx) {
+                             const player_app_t *hdr, uint32_t flash_limit, void (*progress)(uint32_t, uint32_t, void *),
+                             void *ctx) {
     static out_t o;
     memset(&o, 0, sizeof o);
     o.progress = progress, o.ctx = ctx;
     const uint32_t app_at = PLAYER_APP_OFFSET(player_size);
     const uint32_t end = app_at + sizeof *hdr + hdr->size;
     const uint32_t nblocks = (end + 255) / 256;
-    if (FLASH_BASE + end > 0x10E00000u - 4096u) return "The program is too big to launch beside frank-dev.";
+    if (end > flash_limit) return "The program and the player do not fit that board's flash.";
     FIL in;
     if (f_open(&in, prog, FA_READ) != FR_OK) return "The program cannot be read.";
     if (f_open(&o.f, out, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
@@ -337,10 +428,19 @@ static const char *lua_bundle(const char *script, const char *dir, const char *o
 
 /* ---- the whole ---- */
 
-const char *uf2_make(const char *src, const char *out, void (*progress)(uint32_t, uint32_t, void *), void *ctx,
-                     char *info, size_t infolen) {
+const char *uf2_make(const char *src, const char *out, const uf2_target_t *target,
+                     void (*progress)(uint32_t, uint32_t, void *), void *ctx, char *info, size_t infolen) {
     if (info && infolen) info[0] = 0;
-    if (!uf2_player_available()) return "This build of frank-dev has no players for firmware.";
+    /* the board: this one, or one whose players are on the card */
+    static uf2_board_t boards[24];
+    const int nb = uf2_boards(boards, 24);
+    const uf2_board_t *board = &boards[0];
+    if (target && target->id[0]) {
+        board = NULL;
+        for (int i = 1; i < nb && !board; i++)
+            if (!strcmp(boards[i].id, target->id)) board = &boards[i];
+        if (!board) return "There are no players on the card for that board (see /frankdev/players).";
+    } else if (!uf2_player_available()) return "This build of frank-dev has no players for firmware.";
     const char *e = strrchr(src, '.');
     if (!e) return "A firmware is made from a C source, a project (.rsp), an object (.elf, .o) or a Lua script.";
     char dir[FSX_PATH];
@@ -375,6 +475,17 @@ const char *uf2_make(const char *src, const char *out, void (*progress)(uint32_t
     memset(&hdr, 0, sizeof hdr);
     hdr.magic = PLAYER_APP_MAGIC, hdr.version = PLAYER_APP_VERSION;
     hdr.kind = lua ? PLAYER_KIND_LUA : PLAYER_KIND_C;
+    if (target) {   /* the clocks, where they differ from the board's own */
+        if (target->cpu_mhz && target->cpu_mhz != board->cpu_mhz) hdr.cpu_mhz = target->cpu_mhz;
+        if (target->psram_mhz && target->psram_mhz != board->psram_mhz) hdr.psram_mhz = target->psram_mhz;
+        if (target->flash_mhz && target->flash_mhz != board->flash_mhz) hdr.flash_mhz = target->flash_mhz;
+        /* a clock moved: the others given as well, as the player takes them from its build otherwise */
+        if (hdr.cpu_mhz || hdr.psram_mhz || hdr.flash_mhz) {
+            hdr.cpu_mhz = target->cpu_mhz ? target->cpu_mhz : board->cpu_mhz;
+            hdr.psram_mhz = target->psram_mhz ? target->psram_mhz : board->psram_mhz;
+            hdr.flash_mhz = target->flash_mhz ? target->flash_mhz : board->flash_mhz;
+        }
+    }
     const char *why = measure(prog, &hdr.size, &hdr.crc);
     if (!why) {
         const char *name = fsx_name(src);
@@ -383,9 +494,9 @@ const char *uf2_make(const char *src, const char *out, void (*progress)(uint32_t
         memcpy(hdr.name, name, n);
         snprintf(hdr.dir, sizeof hdr.dir, "%s", dir);
         uint32_t psize;
-        uint8_t *player = player_image(lua, &psize);
-        if (!player) why = "The player cannot be unpacked (not enough PSRAM?).";
-        else why = write_uf2(player, psize, prog, out, &hdr, progress, ctx);
+        uint8_t *player = player_image(board->id, lua, &psize);
+        if (!player) why = board->id[0] ? "That board's player on the card cannot be read or unpacked." : "The player cannot be unpacked (not enough PSRAM?).";
+        else why = write_uf2(player, psize, prog, out, &hdr, board->flash_kb * 1024u, progress, ctx);
         free(player);
     }
     if (!strcmp(prog, TMP_PROGRAM)) f_unlink(prog);

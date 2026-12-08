@@ -383,13 +383,49 @@ static void uf2_progress(uint32_t done, uint32_t total, void *ctx) {
     term_printf("\ruf2: writing %u%%", pc);
 }
 
+/* the boards a firmware can be made for (uf2 -l), and a -b's: "M1", "M1-vga" */
+static void uf2_list(void) {
+    static uf2_board_t b[24];
+    const int n = uf2_boards(b, 24);
+    term_puts("uf2: boards (-b), their output, the clocks they run at (MHz: CPU, PSRAM, flash):\n");
+    for (int i = 0; i < n; i++)
+        term_printf("  %-11s %-15s %3u %3u %3u  %s\n", i ? b[i].id : b[i].board, b[i].video_name, b[i].cpu_mhz,
+                    b[i].psram_mhz, b[i].flash_mhz, b[i].name);
+    if (n == 1) term_puts("  (no other boards' players in " UF2_PLAYERS_DIR ": tools/players.sh makes them)\n");
+}
+static bool uf2_pick(const char *want, uf2_target_t *t) {
+    static uf2_board_t b[24];
+    const int n = uf2_boards(b, 24);
+    for (int i = 0; i < n; i++) {
+        const bool own = !i && !strcasecmp(want, b[0].board);
+        if (own || !strcasecmp(want, b[i].id) || (!strchr(want, '-') && !strcasecmp(want, b[i].board))) {
+            snprintf(t->id, sizeof t->id, "%s", i ? b[i].id : "");
+            return true;
+        }
+    }
+    return false;
+}
+
 static void c_uf2(int argc, char **argv, char *cwd) {
     const char *src = NULL, *out = NULL;
+    uf2_target_t t;
+    memset(&t, 0, sizeof t);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc) out = argv[++i];
+        else if (!strcmp(argv[i], "-l")) return uf2_list();
+        else if (!strcmp(argv[i], "-b") && i + 1 < argc) {
+            if (!uf2_pick(argv[++i], &t)) return term_printf("uf2: no players for %s (uf2 -l lists the boards)\n", argv[i]);
+        } else if (!strcmp(argv[i], "-c") && i + 1 < argc) t.cpu_mhz = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-p") && i + 1 < argc) t.psram_mhz = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-f") && i + 1 < argc) t.flash_mhz = (unsigned)atoi(argv[++i]);
         else src = argv[i];
     }
-    if (!src) return term_puts("uf2 file [-o out.uf2]: a .c, .rsp, .elf, .o or .lua as a firmware of its own (run out.uf2)\n");
+    if (!src)
+        return term_puts("uf2 file [-o out.uf2] [-b board[-video]] [-c cpu] [-p psram] [-f flash]: a .c, .rsp, .elf, .o\n"
+                         "or .lua as a firmware of its own (run out.uf2), for this board or another (uf2 -l: the list);\n"
+                         "the clocks in MHz: CPU 252, 378 or 504, PSRAM and flash at most so fast\n");
+    if (t.cpu_mhz && t.cpu_mhz != 252 && t.cpu_mhz != 378 && t.cpu_mhz != 504)
+        return term_puts("uf2: the CPU runs at 252, 378 or 504 MHz\n");
     char path[FSX_PATH], dst[FSX_PATH];
     fsx_join(cwd, src, path);
     if (!fsx_exists(path)) return err("No such file", path, FR_NO_FILE);
@@ -399,20 +435,27 @@ static void c_uf2(int argc, char **argv, char *cwd) {
         strcpy(dst, path);
         char *d = strrchr(dst, '.');
         if (d && d > strrchr(dst, '/')) *d = 0;
+        if (t.id[0]) {   /* another board's: named after it, game-m1-vga.uf2 */
+            char *e = dst + strlen(dst);
+            snprintf(e, (size_t)(dst + sizeof dst - e), "-%s", t.id);
+            for (; *e; e++)
+                if (*e >= 'A' && *e <= 'Z') *e = (char)(*e - 'A' + 'a');
+        }
         strcat(dst, ".uf2");
     }
     const uint32_t t0 = time_us_32();
     char info[200];
-    const char *why = uf2_make(path, dst, uf2_progress, NULL, info, sizeof info);
+    const char *why = uf2_make(path, dst, &t, uf2_progress, NULL, info, sizeof info);
     if (why) return term_printf("\nuf2: %s\n", why);
     if (info[0]) term_printf("\ruf2: %s\n", info);
     FILINFO fi;
     char d[FSX_PATH + 4];
     fsx_display(dst, d, sizeof d);
-    term_printf("\ruf2: %s, %lu KB in %lu.%01lu s: run %s to launch it\n", d,
-                f_stat(dst, &fi) == FR_OK ? (unsigned long)(fi.fsize / 1024) : 0ul,
-                (unsigned long)((time_us_32() - t0) / 1000000), (unsigned long)((time_us_32() - t0) / 100000 % 10),
-                fsx_name(dst));
+    char then[96];
+    if (t.id[0]) snprintf(then, sizeof then, "for %s: write it to that board (its BOOTSEL drive, or picotool)", t.id);
+    else snprintf(then, sizeof then, "run %s to launch it", fsx_name(dst));
+    term_printf("\ruf2: %s, %lu KB in %lu.%01lu s: %s\n", d, f_stat(dst, &fi) == FR_OK ? (unsigned long)(fi.fsize / 1024) : 0ul,
+                (unsigned long)((time_us_32() - t0) / 1000000), (unsigned long)((time_us_32() - t0) / 100000 % 10), then);
 }
 
 static void c_gcc(int argc, char **argv, char *cwd) {

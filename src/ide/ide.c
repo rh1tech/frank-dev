@@ -24,6 +24,7 @@
 #include "hl.h"
 #include "lua/lua_run.h"
 #include "player/uf2.h"
+#include "target.h"
 #include "pico/stdlib.h"
 #include "sys/settings.h"
 #include "sys/sys.h"
@@ -756,6 +757,18 @@ static void build(int kind) {
     }
     strcpy(out, path);
     strcpy(strrchr(out, '.'), kind == 1 ? ".o" : kind == 3 ? ".uf2" : ".elf");
+    /* a firmware: for which board (another's named after it: game-m1-vga.uf2) */
+    uf2_target_t target;
+    uf2_board_t tboard;
+    if (kind == 3) {
+        if (!target_dialog(&target, &tboard)) return;
+        if (target.id[0]) {
+            char *dot = strrchr(out, '.');
+            snprintf(dot, (size_t)(out + sizeof out - dot), "-%s.uf2", target.id);
+            for (char *c = dot; *c; c++)
+                if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
+        }
+    }
     const char *uf2_why = NULL;
     char uf2_info[200] = "";
     show_msgs = false;
@@ -779,7 +792,7 @@ static void build(int kind) {
         ui_progress_t pg;
         ui_progress_open(&pg, "Make firmware");
         ui_progress_show(&pg, "Compiling...", fsx_name(path), 0);
-        uf2_why = uf2_make(path, out, uf2_progress, &pg, uf2_info, sizeof uf2_info);
+        uf2_why = uf2_make(path, out, &target, uf2_progress, &pg, uf2_info, sizeof uf2_info);
         ui_progress_close(&pg);
         r = uf2_why ? 1 : 0;
     } else if (rsp) {
@@ -811,6 +824,14 @@ static void build(int kind) {
         char m[FSX_PATH + 160];
         if (uf2_why) {
             ui_msg(&UI_ERROR, "Make firmware", uf2_why, "OK");
+        } else if (target.id[0]) {   /* another board's: to be written to it */
+            snprintf(m, sizeof m,
+                     "%s: %lu KB, a firmware for\n%s, %s,\nCPU %u MHz, PSRAM %u MHz, flash %u MHz%s%s.\n\n"
+                     "Write it to that board: its BOOTSEL drive, or picotool.",
+                     fsx_name(out), f_stat(out, &fi) == FR_OK ? (unsigned long)(fi.fsize / 1024) : 0ul, tboard.name,
+                     tboard.video_name, target.cpu_mhz, target.psram_mhz, target.flash_mhz,
+                     uf2_info[0] ? "\nwith " : "", uf2_info);
+            ui_msg(&UI_DIALOG, "Make firmware", m, "OK");
         } else {
             snprintf(m, sizeof m,
                      "%s: %lu KB, a firmware of its own%s%s.\n\n"

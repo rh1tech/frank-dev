@@ -53,7 +53,7 @@ The command line takes these, as do scripts of the console:
 | `run file [args]` | run a C source (compiled in memory by TinyCC), a project (`.rsp`), a Lua script, an object (`.elf`, `.o`) or a PicoMite program (`.app`) |
 | `tcc ...` | TinyCC's own command line (`tcc -c x.c`, `tcc -o x.elf a.c b.c`) |
 | `gcc ...` | gcc 2.95.3 ([programming.md](programming.md)) |
-| `uf2 file [-o x.uf2]` | a C source, a project, an object or a Lua script as a firmware of its own ([below](#a-program-as-a-firmware)) |
+| `uf2 file [-o x.uf2] [-b board] [-c cpu] [-p psram] [-f flash]` | a C source, a project, an object or a Lua script as a firmware of its own, for this board or another (`uf2 -l` lists them; [below](#a-program-as-a-firmware)) |
 | `lua [file]` | Lua: a script, or a prompt (`=expr` prints, Ctrl+Z leaves) |
 | `net [scan \| join SSID PASSWORD \| off \| dns HOST \| get URL [FILE]]` | the network |
 | `font [vga \| terminus]` | the screen's font |
@@ -103,7 +103,7 @@ windows, with C and Lua highlighting.
 | Ctrl+G | go to a line |
 | Ctrl+F9 | compile and run (C with TinyCC, or a Lua script); back after a key |
 | Alt+F9, F9 | compile to an `.o`, link to an `.elf` |
-| Compile, Make firmware (UF2) | the program as a firmware of its own, then launch it if you like |
+| Compile, Make firmware (UF2) | the program as a firmware of its own, for this board or another (its video output, its clocks), then launch it if it is this board's |
 | Alt+F5 | the user screen |
 
 Compiler errors go to a Messages pane; Enter on one jumps to its line. The
@@ -271,6 +271,34 @@ about 650 KB of the flash; frank-dev carries both compressed, in 680 KB. The
 settings are frank-dev's (`settings.ini`), so the screen and the sound
 output are as frank-dev has them. `tools/mkuf2.py` does the same on a PC
 from an object, or moves a program in a UF2 onto a newer player.
+
+### For another board
+
+Make firmware first asks which board the firmware is for: this board, or
+any whose players are on the card, in `/frankdev/players`. Then it asks for
+the video output, and the clocks:
+
+| | |
+|---|---|
+| Board | M1 (Murmulator 1, Pico 2), M2, NA (FRANK Next), Z0 (Waveshare PiZero), FZ (FRANK Z0), FN (FRANK Nano), OL (Olimex RP2350pc) |
+| Output | HDMI (through the HSTX or through PIO, as the board has it), VGA where the board has a ladder (M1, M2) |
+| CPU | 252, 378 or 504 MHz: the video's clocks divide all three; the core's voltage goes with it (1.1, 1.5, 1.65 V) |
+| PSRAM, flash | at most this fast; each board's best is offered first |
+
+A board and its video output are fixed when a firmware is built, so each pair
+is a player of its own; the clocks are written into the UF2 and set by the
+player as it starts, before the screen and the rest. The last choice is
+offered again (`settings.ini`, `[uf2]`). A firmware for another board is
+named after it, `game-m1-vga.uf2`, and is written to that board through its
+BOOTSEL drive or picotool. On the command line: `uf2 -l` lists the boards,
+`uf2 game.c -b M1-vga -c 378 -p 133` makes one.
+
+The players for other boards are release builds: the console on the UART,
+USB keyboards, mice and pads on the native port, PS/2 too where the board has
+one. Boards without the PGA's extras have no network module, expansion header
+or tape input there: those calls say so. `tools/players.sh PORT` builds them
+all on a PC (in `build-players/`) and puts them on the card with their list,
+`players.txt`; about 7 MB.
 
 ## When it crashes
 

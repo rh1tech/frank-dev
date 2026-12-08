@@ -71,15 +71,15 @@ static uint8_t use[NPINS];
 static int idx(int pin) { return pin >= FRANKDEV_EXP_FIRST && pin <= FRANKDEV_EXP_LAST ? pin - FRANKDEV_EXP_FIRST : -1; }
 
 /* a header pin for `what`: free, or already that */
-static bool take(int pin, int what) {
+static inline bool take(int pin, int what) {
     const int i = idx(pin);
     if (i < 0 || (use[i] != USE_NONE && use[i] != what)) return false;
     use[i] = (uint8_t)what;
     return true;
 }
 
-#ifdef FRANK_HOST
-/* the desktop build has no pins */
+#if defined(FRANK_HOST) || !FRANKDEV_HAS_EXP
+/* the desktop build, and a board without the header, have no pins */
 static int fk_gpio_mode(int pin, int mode) { (void)pin, (void)mode; return -1; }
 static void fk_gpio_write(int pin, int v) { (void)pin, (void)v; }
 static int fk_gpio_read(int pin) { (void)pin; return -1; }

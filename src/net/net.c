@@ -69,7 +69,7 @@ static int line_n;
 static uint32_t rx_total;
 static int raw_id = -1, raw_left;
 
-#ifndef FRANK_HOST
+#if !defined(FRANK_HOST) && FRANKDEV_HAS_ESP
 #define ESP_UART uart1
 /* received bytes: the UART's interrupt (core 0) puts them here as they come */
 static uint8_t rx_buf[RX_BYTES];
@@ -116,6 +116,13 @@ static void tx(const void *p, int n) { uart_write_blocking(ESP_UART, p, (size_t)
 
 /* no reset: the PGA's RST reaches GPIO36 only through solder jumper JP4, and
  * frank-test never pulses it; a module that is up answers AT */
+static void module_reset(void) {}
+#elif !defined(FRANK_HOST)
+/* a board without the ESP-01: no module answers */
+static void uart_open(void) {}
+static int rx_get(void) { return -1; }
+static void set_baud(uint32_t b) { baud = b; }
+static void tx(const void *p, int n) { (void)p, (void)n; }
 static void module_reset(void) {}
 #else
 /* the desktop build: a serial port in FRANKDEV_NETCARD (a USB adapter with

@@ -13,6 +13,12 @@
 #include "frank/platform.h"
 
 #include "board.h"
+/* no tape input: the desktop build, a board without one */
+#if defined(FRANK_HOST) || !FRANKDEV_HAS_TAPE
+#define NO_TAPE 1
+#else
+#define NO_TAPE 0
+#endif
 #include "pico/stdlib.h"
 #include "prog.h"
 #ifndef FRANK_HOST
@@ -27,7 +33,7 @@ static uint32_t tail, last_us;
 static volatile uint32_t lost;
 static bool open_;
 
-#ifndef FRANK_HOST
+#if !NO_TAPE
 static void __not_in_flash_func(edge)(void) {
     if (!(gpio_get_irq_event_mask(FRANKDEV_TAPE_IN) & (GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL))) return;
     gpio_acknowledge_irq(FRANKDEV_TAPE_IN, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL);
@@ -42,7 +48,7 @@ static void __not_in_flash_func(edge)(void) {
 #endif
 
 static int fk_tape_open(void) {
-#ifdef FRANK_HOST
+#if NO_TAPE
     (void)last_us, (void)open_;
     return -1;
 #else
@@ -62,7 +68,7 @@ static int fk_tape_open(void) {
 }
 
 static void fk_tape_close(void) {
-#ifndef FRANK_HOST
+#if !NO_TAPE
     if (!open_) return;
     gpio_set_irq_enabled(FRANKDEV_TAPE_IN, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false);
     gpio_remove_raw_irq_handler(FRANKDEV_TAPE_IN, edge);
@@ -82,7 +88,7 @@ static int fk_tape_read(unsigned *pulses, int n) {
 }
 
 static int fk_tape_level(void) {
-#ifdef FRANK_HOST
+#if NO_TAPE
     return 0;
 #else
     return gpio_get(FRANKDEV_TAPE_IN);

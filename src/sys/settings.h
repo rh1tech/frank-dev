@@ -29,6 +29,8 @@ typedef struct {
     char wifi_pass[65];
     int tz_min;             /* the time zone: minutes east of UTC (+180 for UTC+3) */
     bool ntp_boot;          /* the clock set from the internet once the Wi-Fi joins at boot */
+    char uf2_target[16];    /* Make firmware's last board: a player's id ("M1-vga"), "" this board */
+    int uf2_cpu, uf2_psram, uf2_flash;   /* and its clocks, MHz (0: the board's own) */
 } config_t;
 
 extern config_t cfg;

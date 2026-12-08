@@ -47,10 +47,29 @@ What it can do, from the card:
 | [docs/console.md](docs/console.md) | the development console and the bench tools |
 | [examples/README.md](examples/README.md) | games (Tetris to DOOM), demos, Lua scripts, utilities |
 
+## Boards
+
+| Board | Image | Video |
+|---|---|---|
+| FRANK M2 (Murmulator 2.0 pinout: FRANK, FRANK PGA, MegaFRANK, miniFRANK) | `m2_`, `m2-pio_`, `m2-vga_` | HDMI (HSTX or PIO), VGA |
+| Murmulator 1.x with a Pico 2 (M1P2) | `m1_`, `m1-vga_` | HDMI (PIO), VGA |
+| FRANK Next rev A | `na_` | HDMI |
+| Waveshare RP2350-PiZero | `z0_` | HDMI (PIO) |
+| FRANK Z0 | `fz_` | HDMI |
+| FRANK Nano | `fn_` | HDMI |
+| Olimex RP2350pc | `ol_` | HDMI |
+
+The pins come from frank-sdk's board files. The FRANK PGA's extras (the
+ESP-01 network module, the expansion header, the tape input, its RTC pins)
+are M2's; elsewhere those calls say the part is missing (FRANK Next's tape
+input is its own). On the Murmulator 1.x's 4 MB flash frank-dev takes the top
+2 MB, and a launched firmware the rest.
+
 ## Installing
 
-1. Flash the firmware: hold BOOTSEL, plug the board in and copy
-   `m2_frank-dev.uf2` to the drive it shows (or `picotool load -x`).
+1. Flash the firmware: hold BOOTSEL, plug the board in and copy the image for
+   it (`m2_frank-dev_A_BB.uf2` and the rest, from `./release.sh`) to the
+   drive it shows (or `picotool load -x`).
 2. Put the examples and the compiler on a FAT microSD card: `tools/card.sh`
    with the board connected copies them under `/frankdev` (the examples,
    DOOM's and Prince's sources, gcc's `cc1.elf` in `/frankdev/gcc`).
@@ -71,9 +90,10 @@ git clone --recursive https://github.com/rh1tech/frank-dev
 ./build.sh M2 -uart    # build-m2-uart: the release build, USB keyboards
 ./build.sh M2 -pio     # build-m2-pio: HDMI through PIO instead of HSTX (below)
 ./build.sh M2 -vga     # build-m2-vga: a VGA monitor instead of HDMI (below)
+./build.sh M1 -uart    # build-m1-uart: another board (M1, M2, NA, Z0, FZ, FN, OL)
 ./build.sh HOST        # the desktop build (SDL2) and the unit tests
 tools/gcc295/build.sh  # build-gcc295/cc1.elf: gcc 2.95.3's compiler for the card
-./release.sh 0.08      # release images for every board
+./release.sh 0.08      # release images for every board, and the players (release/players)
 ```
 
 `-pio` sends the picture through frank-sdk's PIO HDMI driver (`hdmi_pio`),

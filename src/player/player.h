@@ -31,7 +31,10 @@ typedef struct {
     char name[32];           /* the program's name: "tetris" */
     char dir[192];           /* the directory it was made in, its files' (fsx: "/games", "1:/x") */
     uint32_t kind;           /* PLAYER_KIND_C or PLAYER_KIND_LUA */
-    uint32_t reserved[3];
+    /* the clocks the firmware runs at, MHz (0: the board's own, as the
+     * player was built): set by the player before the screen and the rest
+     * start (UF2s made before these were zero there) */
+    uint32_t cpu_mhz, psram_mhz, flash_mhz;
 } player_app_t;              /* 256 bytes */
 
 #define PLAYER_KIND_C 0

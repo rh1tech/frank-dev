@@ -31,6 +31,7 @@ void clock_tick(void) {
     valid = true;
 }
 #else
+#if FRANKDEV_HAS_RTC_PINS
 /* the fallback bus (board.h) */
 #define BUS (FRANKDEV_RTC_I2C_INST ? i2c1 : i2c0)
 static bool bus_read(void *ctx, uint8_t addr7, uint8_t reg, uint8_t *buf, size_t n) {
@@ -43,8 +44,13 @@ static bool bus_write(void *ctx, uint8_t addr7, const uint8_t *buf, size_t n) {
     return i2c_write_timeout_us(BUS, addr7, buf, n, false, 2000 + 200 * (uint32_t)n) == (int)n;
 }
 
+#endif
+
 void clock_init(void) {
     if (frank_rtc_init_board(&rtc) == FRANK_RTC_NONE) {
+#if !FRANKDEV_HAS_RTC_PINS
+        return;   /* the board's own RTC, if it has one, is all there is */
+#else
         i2c_init(BUS, 100 * 1000);
         gpio_set_function(FRANKDEV_RTC_I2C_SDA, GPIO_FUNC_I2C);
         gpio_set_function(FRANKDEV_RTC_I2C_SCL, GPIO_FUNC_I2C);
@@ -56,6 +62,7 @@ void clock_init(void) {
             gpio_set_function(FRANKDEV_RTC_I2C_SCL, GPIO_FUNC_NULL);
             return;
         }
+#endif
     }
     bool lost = true;
     valid = frank_rtc_read(&rtc, &now, &lost) && !lost && frank_rtc_time_valid(&now);

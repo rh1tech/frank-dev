@@ -1,6 +1,7 @@
 #!/bin/bash
 # frank-dev — release images for every board: ./release.sh [A.BB]
-# Output: release/<board>_frank-dev_A_BB.uf2 (console on the UART: the native USB is the host),
+# Output: release/<board>[-pio|-vga]_frank-dev_A_BB.uf2 (console on the UART: the native USB is the host),
+#         release/players/ (the players for Make firmware's other boards: copy to the card's /frankdev/players),
 #         release/licences/ (THIRD-PARTY.md and the licence texts it names)
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
@@ -8,12 +9,21 @@ cd "$(dirname "$0")"
 [ -n "$1" ] && echo "$1" > version.txt
 V=$(tr -d '[:space:]' < version.txt); V=${V//./_}
 mkdir -p release
-for b in M2; do
-    ./build.sh "$b" -clean -uart >/dev/null
+# a board, and its video output where it has more than one (its HDMI as the board file has it:
+# the HSTX's, or PIO's on M1 and Z0)
+for t in "M2" "M2 -pio" "M2 -vga" "M1" "M1 -vga" "NA" "Z0" "FZ" "FN" "OL"; do
+    set -- $t
+    b=$1 v=$2
+    ./build.sh "$b" -clean -uart $v >/dev/null
     l=$(echo "$b" | tr A-Z a-z)
-    cp "build-$l-uart/${l}_frank-dev.uf2" "release/${l}_frank-dev_$V.uf2"
-    echo "release/${l}_frank-dev_$V.uf2"
+    cp "build-$l-uart$v/${l}_frank-dev.uf2" "release/${l}$v""_frank-dev_$V.uf2"
+    echo "release/${l}$v""_frank-dev_$V.uf2"
 done
+# the players: a program made on the board as a firmware for another board (tools/players.sh)
+tools/players.sh >/dev/null
+mkdir -p release/players
+cp build-players/out/* release/players/
+echo "release/players/"
 # the licences of what the firmware is made of (THIRD-PARTY.md), beside the images
 L=release/licences; mkdir -p "$L"
 cp LICENSE "$L/frank-dev-GPL-3.0.txt"

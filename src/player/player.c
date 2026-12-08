@@ -19,7 +19,10 @@
 #include <string.h>
 
 #include "pico.h"
+#include "frank/clocks.h"
 #include "frank/platform.h"
+#include "frank/psram.h"
+#include "hardware/vreg.h"
 #include "frank/storage.h"
 #include "hardware/structs/watchdog.h"
 #include "pico/stdlib.h"
@@ -58,6 +61,34 @@ static const player_app_t *find_app(const char **why) {
     if (a->size > 12u * 1024 * 1024 || player_crc32(0, a + 1, a->size) != a->crc)
         return *why = "The program in the flash is damaged: make the UF2 again.", NULL;
     return a;
+}
+
+/* The clocks the program was made for (player.h: cpu_mhz, psram_mhz,
+ * flash_mhz), right after frank_init() set the board's own and before the
+ * screen, the keyboard, the sound and the rest work out their dividers.
+ * The core's voltage goes with the clock (frank-sdk's boards: 504 MHz at
+ * 1.65 V, 378 at 1.5, 252 at 1.1); the PSRAM is re-timed for the new clock. */
+static void apply_clocks(void) {
+    const uint32_t bytes = (uint32_t)&__flash_binary_end - XIP_BASE;
+    const player_app_t *a = (const player_app_t *)(XIP_BASE + PLAYER_APP_OFFSET(bytes));
+    if (a->magic != PLAYER_APP_MAGIC) return;
+    const unsigned cpu = a->cpu_mhz ? a->cpu_mhz : FRANK_CPU_MHZ;
+    const unsigned flash = a->flash_mhz ? a->flash_mhz : FRANK_FLASH_MHZ;
+    const unsigned psram = a->psram_mhz ? a->psram_mhz : FRANK_PSRAM_MHZ;
+    if (cpu == FRANK_CPU_MHZ && flash == FRANK_FLASH_MHZ && psram == FRANK_PSRAM_MHZ) return;
+    if ((cpu != 252 && cpu != 378 && cpu != 504) || flash < 20 || flash > 133 || psram < 20 || psram > 168) {
+        printf("player: clocks %u/%u/%u MHz asked: not taken\n", cpu, psram, flash);
+        return;
+    }
+    const unsigned vreg = cpu >= 504 ? VREG_VOLTAGE_1_65 : cpu >= 378 ? VREG_VOLTAGE_1_50 : VREG_VOLTAGE_1_10;
+    int rxdelay = -1;   /* the rule, but the board's tuned one at its own clocks */
+#ifdef FRANK_FLASH_RXDELAY
+    if (cpu == FRANK_CPU_MHZ && flash == FRANK_FLASH_MHZ) rxdelay = FRANK_FLASH_RXDELAY;
+#endif
+    if (!frank_clocks_apply(cpu, vreg, flash, rxdelay)) printf("player: %u MHz cannot be made\n", cpu);
+    frank_psram_retime(psram);
+    frank_console_reclock();
+    printf("player: clk_sys %u MHz, PSRAM up to %u MHz, flash up to %u MHz\n", cpu, psram, flash);
 }
 
 /* frank-dev launched this firmware: its launcher's reset vector is in sector
@@ -152,6 +183,7 @@ static int read_chunks(const player_app_t *a) {
 
 int main(void) {
     frank_init(FW_NAME, FW_VERSION);
+    apply_clocks();
     bench_init();
     frank_crumb(STAGE_BOOT, 0);
     vid_init(VID_640x480);

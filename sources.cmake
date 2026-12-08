@@ -37,6 +37,7 @@ set(FRANK_DEV_SOURCES
     src/ide/doc.c
     src/ide/hl.c
     src/ide/ide.c
+    src/ide/target.c
     src/cc/tcc_frank.c
     src/cc/fkas.c
     src/cc/gcc295.c
