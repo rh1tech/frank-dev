@@ -148,11 +148,13 @@ Compilers and languages
   (PUC-Rio): [Lua](https://www.lua.org) 5.4
 
 PicoMite
-- **Peter Mather** and **Geoff Graham**: [PicoMite](https://github.com/UKTailwind/PicoMite)
-  V8; its loadable programs' file format and services (`loader/pmimg.h`) and
-  their SDK (`tools/sdk`), MIT, in `third_party/picomite`. frank-dev's loader
-  and services, its raster effects, sound effects, threads and NTP are its own,
-  written after PicoMite V8's (MMBasic's own code is not used)
+- **Peter Mather**: PicoMite V8's loadable programs: their file format and
+  services (`loader/pmimg.h`) and their SDK (`tools/sdk`), MIT, in
+  `third_party/picomite`
+- **Geoff Graham** and **Peter Mather**: [PicoMite](https://github.com/UKTailwind/PicoMite)
+  and MMBasic, whose V8 features frank-dev's loader and services, raster
+  effects, sound effects, threads and NTP are written after (no MMBasic code is
+  used)
 
 Libraries
 - **Sean Barrett**: [stb_image](https://github.com/nothings/stb); **Rich
@@ -160,7 +162,8 @@ Libraries
   Reid**: [dr_mp3, dr_flac, dr_wav](https://github.com/mackron/dr_libs);
   **Jean-François Del Nero**: [HxCMod](https://github.com/jfdelnero/HxCModPlayer);
   **Dave Gamble**: [cJSON](https://github.com/DaveGamble/cJSON); **kokke**:
-  [tiny-regex-c](https://github.com/kokke/tiny-regex-c)
+  [tiny-regex-c](https://github.com/kokke/tiny-regex-c); **Howard Hinnant**:
+  the civil-date algorithm
 
 Fonts
 - **Dimitar Zhekov**: [Terminus](https://terminus-font.sourceforge.net)
@@ -190,6 +193,9 @@ The examples
   ([chips](https://github.com/floooh/chips)), FRANK OS (the Thumb-2 dispatcher)
 
 ## Licences
+
+`THIRD-PARTY.md` lists what is built into the firmware, with its licence;
+`./release.sh` puts it and the licence texts beside the release images.
 
 - frank-dev's own code is **GPL-3.0-or-later** (`LICENSE`).
 - `third_party/tcc`: TinyCC, **LGPL-2.1-or-later** (`third_party/tcc/COPYING`);
