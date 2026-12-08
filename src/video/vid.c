@@ -13,6 +13,15 @@
  * table built on core 0 for all 256 attributes whenever the palette changes,
  * so the interrupt only looks pixels up. The font (76 KB) is in SRAM: the
  * interrupt must never wait for flash.
+ *
+ * With FRANKDEV_VIDEO_PIO (build.sh -pio) the picture goes out through
+ * frank-sdk's PIO HDMI (hdmi_pio) instead: palette indices a row, 640x480 in
+ * 16 colours for the text and the 1, 2 and 4-bit modes, 320x240 in 256 for
+ * the 8 and 4-bit ones; no 800x600, no 16-bit lines, and the font's shading
+ * becomes a plain edge (the hardware has no colours between two of the 16).
+ * With FRANKDEV_VIDEO_VGA (build.sh -vga), the same rows through its vga_pio:
+ * the 2-bit ladder's 64 colours, every mode but 800x600 (the 8-bit ones in
+ * the palette's nearest, the 16-bit ones in a fixed 64-colour palette).
  */
 #include "vid.h"
 
@@ -23,7 +32,21 @@
 #include "frank/video.h"
 #include "hardware/sync.h"
 #include "pico/stdlib.h"
+/* the indexed back-ends (a row of palette indices to frank-sdk's driver): PIO HDMI or VGA */
+#if FRANKDEV_VIDEO_PIO || FRANKDEV_VIDEO_VGA
+#define VID_IDX 1
+#else
+#define VID_IDX 0
+#endif
+#if FRANKDEV_VIDEO_PIO
+#include "hdmi_pio.h"
+static inline bool vid_pal_pending(void) { return hdmi_pio_palette_pending(); }
+#elif FRANKDEV_VIDEO_VGA
+#include "vga_pio.h"
+static inline bool vid_pal_pending(void) { return vga_pio_palette_pending(); }
+#else
 #include "psx_video.h"
+#endif
 
 #include "font.h"
 #include "font_vga.h"
@@ -53,10 +76,15 @@ static bool want_on;
 static volatile uint32_t frames;
 static vid_res_t cur_res;
 
+#if !VID_IDX
 /* the HSTX DMA reads a line one to two lines after its callback: four buffers */
 static uint16_t lines[4][800] __attribute__((aligned(4)));
 static uint16_t black[800] __attribute__((aligned(4)));
+#endif
 
+#if VID_IDX
+static volatile bool pio_pal_dirty;
+#endif
 static void build_blend(void) {
     for (int a = 0; a < 256; a++) {
         const uint32_t f = pal_rgb[a & 15], b = pal_rgb[a >> 4];
@@ -69,6 +97,9 @@ static void build_blend(void) {
             blend[a][k] = (uint16_t)(ch[0] | ch[1] << 5 | ch[2] << 10);
         }
     }
+#if VID_IDX
+    pio_pal_dirty = true;   /* (the text's 16 colours in the PIO's tables: pio_palette_apply) */
+#endif
 }
 
 /* ---- the graphics modes (see vid.h): a frame buffer of 1, 2, 4, 8 or 16 bits
@@ -112,6 +143,113 @@ static void build_expand(int from, int to) {
     (void)to;
 }
 
+#if VID_IDX
+/* ---- the PIO back-end: a row of palette indices for hdmi_pio ---- */
+static uint8_t pio_line[640] __attribute__((aligned(4)));
+/* a 16-bit pixel's three fields (high, middle, low 5 bits) to their RGB222
+ * index bits, for each order: in SRAM, never const (flash reads in the line
+ * interrupt wait behind a program's PSRAM traffic: a line late, rows torn) */
+static uint8_t idx555_rgb[96], idx555_bgr[96];
+static void make_idx555(void) {
+    for (int v = 0; v < 32; v++) {
+        const uint8_t l = (uint8_t)((v * 3 + 15) / 31);      /* 0..3 */
+        idx555_rgb[v] = (uint8_t)(l << 4), idx555_rgb[32 + v] = (uint8_t)(l << 2), idx555_rgb[64 + v] = l;   /* R high */
+        idx555_bgr[v] = l, idx555_bgr[32 + v] = (uint8_t)(l << 2), idx555_bgr[64 + v] = (uint8_t)(l << 4);   /* B high */
+    }
+}
+static volatile bool pio_blank;          /* a mode change under way: black rows */
+static uint32_t gpal_rgb[256];           /* the graphics palette, 0xRRGGBB, for the PIO's tables */
+static volatile bool pio_gfx_pal;        /* the tables hold the graphics palette (else the text's 16) */
+
+/* a row of the buffer in SRAM: the buffer's own, or its row-cache copy; NULL
+ * if the cache does not have it in time */
+static const uint8_t *__not_in_flash_func(gfx_src_row)(uint32_t row) {
+    beam_row = (int)row;
+    if (rowcache) {
+        const uint32_t slot = row % RC_N;
+        if (rc_tag[slot] != ((frames & 0xFFFFFu) << 12 | row)) {
+            rc_miss++;
+            return NULL;
+        }
+        return (const uint8_t *)rowcache + slot * (uint32_t)gfx.pitch;
+    }
+    return gfx_fb + row * (uint32_t)gfx.pitch;
+}
+
+static const uint8_t *__not_in_flash_func(pio_row)(uint32_t y) {
+    if (pio_blank) return NULL;
+    if (gfx_fb) {
+        if (y >= (uint32_t)gfx.h) return NULL;
+        const uint8_t *src = gfx_src_row(y);
+        if (!src || gfx.bpp == 8) return src;          /* 8 bits: as it is */
+        uint8_t *d = pio_line;
+        const int n = gfx.pitch;
+        if (gfx.bpp == 16) {                            /* the fixed palette: RGB222, a table in SRAM */
+            const uint16_t *p = (const uint16_t *)src;
+            const uint8_t *t = rgb555 ? idx555_rgb : idx555_bgr;
+            for (int i = 0; i < gfx.w; i++) {
+                const unsigned c = p[i];
+                d[i] = (uint8_t)(t[c >> 10 & 31] | t[32 + (c >> 5 & 31)] | t[64 + (c & 31)]);
+            }
+            return pio_line;
+        }
+        if (gfx.bpp == 4)
+            for (int i = 0; i < n; i++, d += 2) {
+                const uint8_t b = src[i];
+                d[0] = lsb_first ? b & 15 : b >> 4, d[1] = lsb_first ? b >> 4 : b & 15;
+            }
+        else if (gfx.bpp == 2)
+            for (int i = 0; i < n; i++, d += 4)
+                for (int k = 0; k < 4; k++) d[k] = (src[i] >> (lsb_first ? 2 * k : 6 - 2 * k)) & 3;
+        else
+            for (int i = 0; i < n; i++, d += 8)
+                for (int k = 0; k < 8; k++) d[k] = (src[i] >> (lsb_first ? k : 7 - k)) & 1;
+        return pio_line;
+    }
+    /* the text: each pixel its cell's foreground where the glyph covers it more than half, else its background */
+    const int ty = (int)y - top;
+    if (ty < 0 || ty >= rows * VID_FONT_H) return NULL;
+    const int row = ty >> 4, sub = ty & 15;
+    const uint32_t *c = &shown[row * cols];
+    const uint32_t *bits = &font_bits[sub];
+    const int ccol = (cur_on && cur_row == row && sub >= 14 && (frames & 16)) ? cur_col : -1;
+    uint8_t *d = pio_line;
+    for (int x = 0; x < cols; x++, d += 8) {
+        const uint32_t v = c[x];
+        const uint8_t a = (uint8_t)(v >> 16), fg = a & 15, bg = a >> 4;
+        uint32_t g = bits[(v & 0xFFFF) * 16];
+        if (x == ccol) g = 0xFFFFFFFFu;
+        for (int k = 0; k < 8; k++, g >>= 4) d[k] = (g & 8) ? fg : bg;
+    }
+    return pio_line;
+}
+
+/* the palette into the PIO's tables: the graphics mode's 256, or the text's
+ * 16; without waiting (from an interrupt too) it is left for the next call
+ * while the last one is not shown yet */
+static void pio_palette_apply(bool wait) {
+    if (!wait && vid_pal_pending()) return;
+    static uint8_t rgb[256 * 3];
+    for (int i = 0; i < 256; i++) {
+        const uint32_t c = pio_gfx_pal ? gpal_rgb[i] : i < 16 ? pal_rgb[i] : 0;
+        rgb[i * 3] = (uint8_t)(c >> 16), rgb[i * 3 + 1] = (uint8_t)(c >> 8), rgb[i * 3 + 2] = (uint8_t)c;
+    }
+    pio_pal_dirty = false;
+    frank_video_set_palette(rgb, 3);
+}
+
+/* the output's mode for a screen of w pixels across, black meanwhile, its palette loaded */
+static void pio_mode(int w, bool gfx_pal) {
+    pio_blank = true;
+    __dmb();
+    frank_video_set_mode(w == 320 ? 320 : 640, w == 320 ? 240 : 480);   /* (from the next vblank) */
+    pio_gfx_pal = gfx_pal;
+    pio_palette_apply(true);
+    while (vid_pal_pending()) tight_loop_contents();
+    __dmb();
+    pio_blank = false;
+}
+#else
 static void __not_in_flash_func(on_line_gfx)(uint32_t y, psxv_line_t *line) {
     const uint8_t *fb = gfx_fb;
     const int w = gfx.w, h = gfx.h, pitch = gfx.pitch, bpp = gfx.bpp;
@@ -206,6 +344,8 @@ static void __not_in_flash_func(on_line)(uint32_t y, psxv_line_t *line) {
     line->pixels = lines[y & 3];
 }
 
+#endif
+
 static void __not_in_flash_func(on_vsync)(void) {
     if (gfx_next) gfx_fb = gfx_next, gfx_next = NULL;     /* a flip, between frames */
     frames++;
@@ -277,6 +417,9 @@ void vid_set_user_glyph(int i, const uint32_t rows[16]) {
 bool vid_has_glyph(uint32_t cp) { return cp == 0xFFFD || vid_glyph(cp) != 0; }
 
 static void apply_res(vid_res_t res) {
+#if VID_IDX
+    res = VID_640x480;                  /* (PIO HDMI: 640x480 only) */
+#endif
     cur_res = res;
     const int w = res == VID_800x600 ? 800 : 640, h = res == VID_800x600 ? 600 : 480;
     const int nc = w / 8, nr = h / VID_FONT_H;
@@ -289,7 +432,9 @@ static void apply_res(vid_res_t res) {
     for (int i = 0; i < VID_MAX_COLS * VID_MAX_ROWS; i++) cells[i] = shown[i] = blank;
     __dmb();
     rows = nr;
+#if !VID_IDX
     psxv_set_mode(w, h);
+#endif
 }
 
 void vid_set_font(int f) {
@@ -306,10 +451,20 @@ int vid_font(void) { return font_now; }
 void vid_init(vid_res_t res) {
     if (font_now < 0) vid_set_font(VID_FONT_VGA);
     vid_set_palette16(default_pal);
+#if VID_IDX
+    make_idx555();
+    frank_video_set_mode(640, 480);     /* (before the init: hdmi_pio builds its tables for it) */
+    frank_video_init();                 /* hdmi_pio, the HDMI audio ring, "~C video~" */
+    frank_video_set_row_callback(pio_row);
+    frank_video_set_vsync_callback(on_vsync);
+    apply_res(res);
+    pio_palette_apply(true);
+#else
     frank_video_init();                 /* psx_video, the HDMI audio ring, "~C video~" */
     psxv_set_line_callback(on_line);
     psxv_set_vsync_callback(on_vsync);
     apply_res(res);
+#endif
 }
 
 static volatile bool video_on;
@@ -320,6 +475,9 @@ bool vid_crash_text(void) {
     gfx_fb = NULL;                      /* the line IRQ shows the cells from the next line on */
     __dmb();
     want_on = false;
+#if VID_IDX
+    pio_mode(640, false);               /* (core 1's interrupt goes on: the vblank it waits for comes) */
+#endif
     return true;
 }
 
@@ -347,6 +505,9 @@ uint32_t *vid_cells(void) {
 }
 
 void vid_present(void) {
+#if VID_IDX
+    if (pio_pal_dirty) pio_palette_apply(false);
+#endif
     if (!dirty) return;
     dirty = false;
     memcpy(shown, cells, (size_t)(cols * rows) * sizeof cells[0]);
@@ -392,6 +553,17 @@ static uint8_t *gfx_alloc(size_t n, bool *psram) {
 }
 
 static bool mode_ok(int w, int h, int bpp) {
+#if FRANKDEV_VIDEO_PIO
+    /* PIO HDMI: 320x240 in 256 colours, 640x480 in the first 16; no 16-bit lines, no 800x600 */
+    if (w == 320 && h == 240) return bpp == 4 || bpp == 8;
+    if (w == 640 && h == 480) return bpp == 1 || bpp == 2 || bpp == 4;
+    return false;
+#elif FRANKDEV_VIDEO_VGA
+    /* VGA: all but 800x600 (the pixel clock does not divide 504 MHz) */
+    if (w == 320 && h == 240) return bpp == 4 || bpp == 8 || bpp == 16;
+    if (w == 640 && h == 480) return bpp == 1 || bpp == 2 || bpp == 4 || bpp == 8;
+    return false;
+#endif
     if (w == 320 && h == 240) return bpp == 4 || bpp == 8 || bpp == 16;
     if (w == 640 && h == 480) return bpp == 1 || bpp == 2 || bpp == 4 || bpp == 8;
     /* not 8 bits: 480 KB in PSRAM, read at 35 MB/s, is more than the bus gives the scan-out */
@@ -419,6 +591,15 @@ bool vid_gfx_open(int w, int h, int bpp) {
         gpal[i] = 0;
     for (int i = 0; i < 256; i++) vid_gfx_palette(i, i < 16 ? pal_rgb[i] : (uint32_t)((i * 0x010101) & 0xFFFFFF));
     res_before_gfx = cur_res;
+#if VID_IDX
+    if (bpp == 16)                      /* the rows become RGB222 indices: that palette */
+        for (int i = 0; i < 256; i++)
+            gpal_rgb[i] = i < 64 ? (uint32_t)((i >> 4) * 85) << 16 | (uint32_t)(((i >> 2) & 3) * 85) << 8 | (uint32_t)((i & 3) * 85) : 0;
+    pio_blank = true;
+    __dmb();
+    gfx_fb = fb;
+    pio_mode(w, true);
+#else
     const vid_res_t need = w == 800 ? VID_800x600 : VID_640x480;
     if (cur_res != need) {
         cur_res = need;
@@ -426,6 +607,7 @@ bool vid_gfx_open(int w, int h, int bpp) {
     }
     __dmb();
     gfx_fb = fb;
+#endif
     return true;
 }
 
@@ -433,6 +615,10 @@ uint8_t *vid_gfx_begin(void) { return vid_gfx_open(VID_GFX_W, VID_GFX_H, 8) ? gf
 
 void vid_gfx_close(void) {
     if (!gfx_fb) return;
+#if VID_IDX
+    pio_blank = true;                   /* (the text, until the mode is 640x480 again) */
+    __dmb();
+#endif
     gfx_fb = NULL;
     gfx_next = NULL;
     __dmb();
@@ -446,7 +632,11 @@ void vid_gfx_close(void) {
         if (gfx_bufs[i]) free(gfx_bufs[i]), gfx_bufs[i] = NULL;
     memset(&gfx, 0, sizeof gfx);
     lsb_first = rgb555 = false;
+#if VID_IDX
+    pio_mode(640, false);
+#else
     if (res_before_gfx != cur_res) apply_res(res_before_gfx);
+#endif
 }
 
 void vid_gfx_layout(bool lsb_first_, bool rgb555_) {
@@ -502,6 +692,11 @@ void vid_gfx_palette(int i, uint32_t rgb) {
     i &= 255;
     gpal[i] = (uint16_t)(((rgb >> 19) & 31) | ((rgb >> 11) & 31) << 5 | ((rgb >> 3) & 31) << 10);
     if (i < 16) build_expand(i, i);
+#if VID_IDX
+    if (gfx_fb && gfx.bpp == 16) return;    /* (its rows are the fixed RGB222 palette's: not to be changed) */
+    gpal_rgb[i] = rgb & 0xFFFFFF;
+    pio_pal_dirty = true;
+#endif
 }
 
 uint32_t vid_gfx_palette_get(int i) {

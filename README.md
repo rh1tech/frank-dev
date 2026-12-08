@@ -69,10 +69,25 @@ the console on the UART.
 git clone --recursive https://github.com/rh1tech/frank-dev
 ./build.sh M2          # build-m2/m2_frank-dev.uf2 (the development build)
 ./build.sh M2 -uart    # build-m2-uart: the release build, USB keyboards
+./build.sh M2 -pio     # build-m2-pio: HDMI through PIO instead of HSTX (below)
+./build.sh M2 -vga     # build-m2-vga: a VGA monitor instead of HDMI (below)
 ./build.sh HOST        # the desktop build (SDL2) and the unit tests
 tools/gcc295/build.sh  # build-gcc295/cc1.elf: gcc 2.95.3's compiler for the card
 ./release.sh 0.08      # release images for every board
 ```
+
+`-pio` sends the picture through frank-sdk's PIO HDMI driver (`hdmi_pio`),
+the one the boards whose HDMI pins HSTX cannot reach need (Murmulator 1.x,
+the Waveshare RP2350-PiZero). It shows 640x480 only: the text and the 1, 2
+and 4-bit modes in 16 colours (the font without its soft shading), 320x240 in
+256; not 800x600, 640x480 at 8 bits or the 16-bit modes. Sound goes in the
+HDMI data islands as with HSTX.
+
+`-vga` drives a VGA monitor through frank-sdk's PIO VGA driver (`vga_pio`, the
+board's VGA pins: two bits for each of red, green and blue, so 64 colours).
+It shows 640x480: the text, 320x240 at 4, 8 and 16 bits and 640x480 at 1, 2,
+4 and 8; not 800x600. A palette's colours come out at their nearest of the
+64, and 16-bit pixels at theirs. There is no sound: VGA carries none.
 
 It needs the Pico SDK (`PICO_SDK_PATH`, default `~/pico/pico-sdk`), the Arm GNU
 toolchain and CMake with Ninja. `./flash.sh PGA` flashes the board named in

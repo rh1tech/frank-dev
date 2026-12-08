@@ -28,6 +28,13 @@
 #define __dmb() ((void)0)
 #endif
 
+/* VGA (FRANKDEV_VIDEO_VGA): no HDMI output, the analog one alone */
+#if FRANKDEV_VIDEO_VGA
+#define HDMI_AUDIO 0
+#else
+#define HDMI_AUDIO 1
+#endif
+
 #define OUT_RATE 44100u
 static int analog = -1;             /* frank_audio's output, -1: none */
 static bool driver_up, open_;
@@ -41,14 +48,18 @@ void audio_apply(void) {
     const int got = driver_up ? frank_audio_switch(want, OUT_RATE) : frank_audio_init(want, OUT_RATE);
     driver_up = true;
     analog = got;
+#if HDMI_AUDIO
     if (analog == FRANK_AUDIO_HDMI || cfg.audio_out == 3) analog = -1;   /* HDMI is written anyway */
+#else
+    if (analog == FRANK_AUDIO_HDMI) analog = -1;                         /* (VGA: the analog output whatever the settings say) */
+#endif
 }
 
 void audio_init(void) { audio_apply(); }
 
 /* the output as people write it: "I2S", "PWM", "PCM5122" (the driver says "i2s") */
 const char *audio_output_name(void) {
-    if (analog < 0) return "HDMI only";
+    if (analog < 0) return HDMI_AUDIO ? "HDMI only" : "none";
     const char *n = frank_audio_name();
     if (!strcmp(n, "i2s")) return "I2S";
     if (!strcmp(n, "pwm")) return "PWM";
@@ -58,6 +69,9 @@ const char *audio_output_name(void) {
 }
 
 static unsigned room(void) {
+#if !HDMI_AUDIO
+    return analog >= 0 ? frank_audio_free() : 0;
+#endif
     unsigned r = frank_hdmi_audio_free();
     if (analog >= 0) {
         const unsigned a = frank_audio_free();
@@ -223,7 +237,7 @@ void __not_in_flash_func(audio_drain)(void) {
                 rr = rr < -32768 ? -32768 : rr > 32767 ? 32767 : rr;
                 mixed[i] = (uint16_t)l | (uint32_t)(uint16_t)rr << 16;
             }
-            frank_hdmi_audio_write(mixed, k);
+            if (HDMI_AUDIO) frank_hdmi_audio_write(mixed, k);
             if (analog >= 0) frank_audio_write(mixed, k);
             r -= k;
         }
@@ -233,7 +247,7 @@ void __not_in_flash_func(audio_drain)(void) {
     if (n > r) n = r;
     while (n) {
         const unsigned at = t & (PEND - 1), k = n < PEND - at ? n : PEND - at;
-        frank_hdmi_audio_write(&pend[at], k);
+        if (HDMI_AUDIO) frank_hdmi_audio_write(&pend[at], k);
         if (analog >= 0) frank_audio_write(&pend[at], k);
         t += k, n -= k;
     }

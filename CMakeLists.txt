@@ -27,6 +27,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
 add_executable(frank_dev ${FRANK_DEV_SOURCES})
 target_include_directories(frank_dev PRIVATE src src/cc third_party/lua third_party/picomite/loader third_party/media third_party/cjson third_party/regex)
 target_compile_definitions(frank_dev PRIVATE FW_NAME="frank-dev" FW_VERSION="${FW_VERSION}")
+# HDMI through PIO (build.sh -pio, frank-sdk's FRANK_HDMI_BACKEND): src/video/vid.c's other back-end
+# VGA (build.sh -vga: frank-sdk's FRANK_VIDEO_OUT=vga through vga_pio): the same, no HDMI sound
+if(FRANK_VIDEO_OUT STREQUAL "vga")
+    target_compile_definitions(frank_dev PRIVATE FRANKDEV_VIDEO_VGA=1)
+elseif(FRANK_HDMI_BACKEND STREQUAL "pio")
+    target_compile_definitions(frank_dev PRIVATE FRANKDEV_VIDEO_PIO=1)
+endif()
 target_link_libraries(frank_dev frank_video frank_audio frank_storage frank_input frank_rtc
     hardware_i2c hardware_pwm)
 
@@ -80,6 +87,11 @@ function(frank_dev_player target name bin)
     add_executable(${target} ${FRANK_PLAYER_BASE} src/player/player.c ${ARGN})
     target_include_directories(${target} PRIVATE src src/cc third_party/lua third_party/cjson third_party/regex)
     target_compile_definitions(${target} PRIVATE FW_NAME="${name}" FW_VERSION="${FW_VERSION}" FRANK_PLAYER=1)
+    if(FRANK_VIDEO_OUT STREQUAL "vga")
+        target_compile_definitions(${target} PRIVATE FRANKDEV_VIDEO_VGA=1)
+    elseif(FRANK_HDMI_BACKEND STREQUAL "pio")
+        target_compile_definitions(${target} PRIVATE FRANKDEV_VIDEO_PIO=1)
+    endif()
     target_link_libraries(${target} frank_video frank_audio frank_storage frank_input frank_rtc hardware_i2c hardware_pwm
         frankdev_libs)
     pico_set_printf_implementation(${target} compiler)

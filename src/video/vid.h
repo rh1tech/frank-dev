@@ -1,6 +1,8 @@
 /*
  * frank-dev — the screen: HDMI through frank-sdk's psx_video (HSTX), 640x480@60
- * or 800x600@72, drawn line by line on core 1 from a text cell buffer.
+ * or 800x600@72, drawn line by line on core 1 from a text cell buffer; or,
+ * built with -pio (FRANKDEV_VIDEO_PIO), through its hdmi_pio: 640x480 only,
+ * 16 colours at 640 across, 256 at 320 (vid.c).
  *
  * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
  * SPDX-License-Identifier: GPL-3.0-or-later

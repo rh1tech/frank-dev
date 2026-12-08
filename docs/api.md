@@ -109,7 +109,11 @@ one-character string or a code point), `puts(x, y, s, attr)`,
 | 640x480, 1, 2, 4, 8 bits | 2, 4, 16, 256 | SRAM for 1 bit, PSRAM above |
 | 800x600, 1, 2, 4 bits | 2, 4, 16 | PSRAM |
 
-320x240 pixels are 2x2 on the 640x480 screen. The buffer is rows of `pitch`
+320x240 pixels are 2x2 on the 640x480 screen. A build for PIO HDMI
+(`build.sh -pio`) has the 320x240 modes at 4 and 8 bits and the 640x480 ones
+at 1, 2 and 4; a VGA build (`build.sh -vga`) the 320x240 ones at 4, 8 and 16
+bits and the 640x480 ones at 1, 2, 4 and 8, in 64 colours (two bits a channel):
+`fk_gfx_open` returns NULL for the others. The buffer is rows of `pitch`
 bytes; in a byte the leftmost pixel is in the high bits. A colour is a palette
 index (a BGR555 value at 16 bits).
 
