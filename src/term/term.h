@@ -28,6 +28,8 @@ void term_attr(uint8_t attr);
 uint8_t term_get_attr(void);
 void term_goto(int x, int y);                   /* inside the window */
 void term_where(int *x, int *y);
+void term_size(int *w, int *h);           /* the window's */
+void term_erase_line(int how);            /* from the cursor: 0 to the end, 1 to the start, 2 all */
 void term_clear(void);
 void term_putc(uint32_t cp);                    /* \n \r \b \t handled */
 void term_puts(const char *s);                  /* UTF-8 */

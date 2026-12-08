@@ -17,4 +17,5 @@ void clock_tick(void);
 /* false: no clock on this board, or its time was lost (a flat coin cell) */
 bool clock_now(frank_rtc_time_t *t);
 bool clock_set(const frank_rtc_time_t *t);
+bool clock_set_utc(long long local_secs);   /* seconds since 1970 (in local time) */
 const char *clock_chip(void);

@@ -97,3 +97,18 @@ DWORD get_fattime(void) {
     return (DWORD)(now.year - 1980) << 25 | (DWORD)now.mon << 21 | (DWORD)now.day << 16 |
            (DWORD)now.hour << 11 | (DWORD)now.min << 5 | (DWORD)(now.sec / 2);
 }
+
+/* seconds since 1970 (local) as the date: Howard Hinnant's days_from_civil, backwards */
+bool clock_set_utc(long long t) {
+    if (t < 946684800LL || t >= 4102444800LL) return false;     /* 2000..2099: the chips' two digits */
+    const long long days = t / 86400, s = t % 86400;
+    long long z = days + 719468;
+    const long long era = z / 146097, doe = z - era * 146097;
+    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    const int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    const int y = (int)(yoe + era * 400 + (m <= 2));
+    const frank_rtc_time_t c = {(uint16_t)y, (uint8_t)m, (uint8_t)d, (uint8_t)(s / 3600), (uint8_t)(s / 60 % 60),
+                                (uint8_t)(s % 60)};
+    return clock_set(&c);
+}

@@ -5,10 +5,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The module has no flow control: what it sends must be taken as it comes.
- * So its UART is read by DMA, endlessly, into an SRAM ring (frank-linux's
- * esp_uart.c does it with a lap interrupt; here DMA_IRQ_0 is psx_video's and
- * DMA_IRQ_1 audio's, so the ring is big enough to be read in time instead:
- * 8 KB is 0.7 s at 115200 baud, and sys_poll() comes far more often).
+ * So its UART's interrupt puts every byte into an SRAM ring, emptied into
+ * the sockets by net_poll() and, while a program runs, by the guard's 10 ms
+ * timer (net_pump_irq): 8 KB is 90 ms at the 921600 baud the link is put to
+ * once the module answers (AT+BAUD; 115200 at its start).
  *
  * One AT command at a time. Its reply lines are kept until OK or ERROR; the
  * module's own events come in between and are handled as they arrive:
@@ -26,6 +26,7 @@
 #include "board.h"
 #include "frank/platform.h"
 #include "pico/stdlib.h"
+#include "sys/clock.h"
 #include "sys/settings.h"
 #ifndef FRANK_HOST
 #include "hardware/gpio.h"
@@ -33,14 +34,19 @@
 #include "hardware/uart.h"
 #endif
 
-#define ESP_BAUD 115200u
+#define ESP_BAUD 115200u        /* the module's at its start */
+#define ESP_FAST 921600u        /* AT+BAUD then: a 128 kbit/s stream needs more than 115200 gives */
 #define RX_BYTES 8192u
 #define NSOCK 4
-#define SOCK_BUF 8192           /* each socket's received bytes, PSRAM */
+#define SOCK_BUF 65536          /* each socket's received bytes, PSRAM: no flow control, so room for a slow reader */
 
-typedef enum { ST_NONE, ST_RESET, ST_HELLO, ST_IDLE, ST_JOIN } state_t;
+typedef enum { ST_NONE, ST_RESET, ST_HELLO, ST_BAUD, ST_IDLE, ST_JOIN } state_t;
 
 static state_t state = ST_NONE;
+static uint32_t baud = ESP_BAUD;    /* the host side's now */
+static uint32_t ask_t0;             /* the AT+VER in flight was sent then */
+static bool ntp_due;                /* the boot's join is done and the settings ask for it (net_ntp_due) */
+static bool baud_tried;             /* AT+BAUD sent once: a module that refused it stays at ESP_BAUD */
 static uint32_t state_t0;
 static net_status_t st;
 static char last_err[48];
@@ -87,6 +93,10 @@ static void uart_open(void) {
     gpio_set_function(FRANKDEV_ESP_TX, UART_FUNCSEL_NUM(ESP_UART, FRANKDEV_ESP_TX));
     gpio_set_function(FRANKDEV_ESP_RX, UART_FUNCSEL_NUM(ESP_UART, FRANKDEV_ESP_RX));
     irq_set_exclusive_handler(UART1_IRQ, uart_isr);
+    /* above the others (the guard's 10 ms timer runs a program's sound fill):
+     * at ESP_FAST the 32-byte FIFO is full in 0.35 ms, and a byte lost puts
+     * a +SRECV's count out of step */
+    irq_set_priority(UART1_IRQ, PICO_HIGHEST_IRQ_PRIORITY);
     irq_set_enabled(UART1_IRQ, true);
     uart_set_irq_enables(ESP_UART, true, false);
 }
@@ -94,6 +104,12 @@ static void uart_open(void) {
 static int rx_get(void) {
     if (rx_tail == rx_head) return -1;
     return rx_buf[rx_tail++ % RX_BYTES];
+}
+
+static void set_baud(uint32_t b) {
+    uart_tx_wait_blocking(ESP_UART);
+    uart_set_baudrate(ESP_UART, b);
+    baud = b;
 }
 
 static void tx(const void *p, int n) { uart_write_blocking(ESP_UART, p, (size_t)n); }
@@ -126,6 +142,8 @@ static int rx_get(void) {
     unsigned char c;
     return fd >= 0 && read(fd, &c, 1) == 1 ? c : -1;
 }
+
+static void set_baud(uint32_t b) { baud = b; }   /* (a pty: any speed) */
 
 static void tx(const void *p, int n) {
     const unsigned char *b = p;
@@ -198,7 +216,9 @@ static void event_line(const char *l) {
     }
 }
 
+static volatile bool pumping;
 static void pump(void) {
+    pumping = true;
     int c;
     while ((c = rx_get()) >= 0) {
         rx_total++;
@@ -219,6 +239,14 @@ static void pump(void) {
         /* the send prompt comes as ">\r\n", but a bare ">" with a space is seen too */
         if (line_n < (int)sizeof line - 1) line[line_n++] = (char)c;
     }
+    pumping = false;
+}
+
+/* from the guard's timer while a program runs: the UART's ring emptied into
+ * the sockets every 10 ms, so a program busy for a while loses nothing at
+ * ESP_FAST (8 KB is 90 ms of it); not when the main thread is in pump() */
+void net_pump_irq(void) {
+    if (state != ST_NONE && !pumping) pump();
 }
 
 /* ---- commands ---- */
@@ -250,7 +278,8 @@ static int cmd_wait(int timeout_ms) {
 /* the start and the boot's join run on their own: wait for them to end */
 static void settle(void) {
     const uint32_t t0 = time_us_32();
-    while ((state == ST_RESET || state == ST_HELLO || state == ST_JOIN) && time_us_32() - t0 < 25000000u) {
+    while ((state == ST_RESET || state == ST_HELLO || state == ST_BAUD || state == ST_JOIN) &&
+           time_us_32() - t0 < 25000000u) {
         net_poll();
         frank_watchdog_feed();
         prog_service();
@@ -299,12 +328,18 @@ void net_poll(void) {
         case ST_RESET:                          /* +READY, or after a moment ask it */
             if (now - state_t0 > 500000u) {
                 cmd_start("AT+VER");            /* a module that is up answers */
-                state = ST_HELLO, state_t0 = now;
+                state = ST_HELLO, state_t0 = ask_t0 = now;
             }
             break;
         case ST_HELLO:
-            if (!busy) cmd_start("AT+VER");
-            else if (done) {
+            if (!busy) cmd_start("AT+VER"), ask_t0 = now;
+            else if (!done && now - ask_t0 > 600000u && now - state_t0 < 8000000u) {
+                /* no answer: perhaps a module left at ESP_FAST by the run before a
+                 * warm restart; the other speed, and ask again */
+                set_baud(baud == ESP_BAUD ? ESP_FAST : ESP_BAUD);
+                line_n = 0;
+                cmd_start("AT+VER"), ask_t0 = now;
+            } else if (done) {
                 busy = false;
                 if (!failed) {
                     st.ready = true;
@@ -314,7 +349,13 @@ void net_poll(void) {
                         while (v[i] && v[i] != '\n' && i < (int)sizeof st.version - 1) st.version[i] = v[i], i++;
                         st.version[i] = 0;
                     }
-                    if (cfg.wifi_ssid[0]) {
+                    if (baud != ESP_FAST && !baud_tried) {
+                        baud_tried = true;
+                        char c[32];
+                        snprintf(c, sizeof c, "AT+BAUD=%u", (unsigned)ESP_FAST);
+                        cmd_start(c);
+                        state = ST_BAUD, state_t0 = now;
+                    } else if (cfg.wifi_ssid[0]) {
                         char c[140];
                         snprintf(c, sizeof c, "AT+WJOIN=%s,%s", cfg.wifi_ssid, cfg.wifi_pass);
                         cmd_start(c);
@@ -332,11 +373,19 @@ void net_poll(void) {
                 state = ST_NONE;
             }
             break;
+        case ST_BAUD:                           /* its OK at the old speed, then both at the new */
+            if (done || now - state_t0 > 2000000u) {
+                busy = false;
+                if (done && !failed) set_baud(ESP_FAST);
+                state = ST_HELLO, state_t0 = now;   /* asked again, at the speed now set */
+            }
+            break;
         case ST_JOIN:
             if (done || now - state_t0 > 20000000u) {
                 if (done && !failed) {
                     parse_wjoin();
                     snprintf(st.ssid, sizeof st.ssid, "%s", cfg.wifi_ssid);
+                    if (cfg.ntp_boot) ntp_due = true;   /* (sys_poll does it, outside this) */
                 }
                 busy = false;
                 state = ST_IDLE;
@@ -350,7 +399,7 @@ void net_poll(void) {
 const char *net_state_text(void) {
     switch (state) {
         case ST_NONE: return "no module";
-        case ST_RESET: case ST_HELLO: return "starting";
+        case ST_RESET: case ST_HELLO: case ST_BAUD: return "starting";
         case ST_JOIN: return "joining";
         default: return st.wifi ? "online" : "offline";
     }
@@ -386,6 +435,48 @@ void net_status(net_status_t *s) {
 }
 
 void net_cached(net_status_t *s) { *s = st; }
+
+unsigned net_baud(void) { return baud; }
+
+/* ---- the clock from the internet: SNTP (RFC 4330) over a UDP socket ---- */
+
+bool net_ntp_due(void) { return ntp_due && state == ST_IDLE && !busy; }
+
+/* seconds since 1970, UTC; 0 or -1 */
+int net_ntp(long long *utc) {
+    const int id = net_open(NET_UDP, "pool.ntp.org", 123);
+    if (id < 0) return -1;
+    uint8_t pkt[48] = {0x1B};       /* LI 0, version 3, mode 3: a client */
+    int r = -1;
+    for (int tries = 0; tries < 2 && r; tries++) {
+        if (net_send(id, pkt, sizeof pkt) != (int)sizeof pkt) break;
+        uint8_t in[48];
+        int got = 0;
+        const uint32_t t0 = time_us_32();
+        while (got < 48 && time_us_32() - t0 < 3000000u) {
+            const int n = net_recv(id, in + got, 48 - got);
+            if (n < 0) break;
+            got += n;
+            frank_watchdog_feed();
+            prog_service();
+        }
+        if (got == 48 && (in[0] & 7) == 4) {            /* mode 4: the server's answer */
+            const uint32_t secs = (uint32_t)in[40] << 24 | (uint32_t)in[41] << 16 | (uint32_t)in[42] << 8 | in[43];
+            if (secs) *utc = (long long)secs - 2208988800LL, r = 0;
+        }
+    }
+    net_close(id);
+    if (r) snprintf(last_err, sizeof last_err, "no time from pool.ntp.org");
+    return r;
+}
+
+/* the clock set from it, in the settings' time zone: 0 or -1 */
+int net_time_sync(void) {
+    ntp_due = false;
+    long long utc;
+    if (net_ntp(&utc)) return -1;
+    return clock_set_utc(utc + (long long)cfg.tz_min * 60) ? 0 : -1;
+}
 
 void net_debug(uint32_t *bytes, const char **last) {
     *bytes = rx_total;
@@ -490,6 +581,14 @@ int net_recv(int id, void *buf, int n) {
     while (k < n && s->tail != s->head) d[k++] = s->buf[s->tail++ % SOCK_BUF];
     if (!k && s->closed) return -1;
     return k;
+}
+
+int net_avail(int id) {
+    if (id < 0 || id >= NSOCK || !socks[id].open) return -1;
+    net_poll();
+    const sock_t *s = &socks[id];
+    if (s->head != s->tail) return (int)(s->head - s->tail);
+    return s->closed ? -1 : 0;
 }
 
 int net_close(int id) {

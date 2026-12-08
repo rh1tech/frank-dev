@@ -194,6 +194,76 @@ const char *fk_net_error(void);    /* the module's last error: "CONNECT_FAILED",
  * the body's length, the status (200...) in *status; -1 */
 int fk_http_get(const char *url, void *buf, int cap, int *status);
 
+/* the clock from the internet (SNTP), in the settings' time zone ([time]
+ * zone, the shell's tz): 0, or -1 (offline, no answer) */
+int fk_time_sync(void);
+
+/* ---- raster effects on the screen (PicoMite V8's FRAMEBUFFER WARPH, WARPV,
+ * AFFINE, SPAN). src: a picture in the screen's format (rows of pitch
+ * bytes). A source pixel equal to key is left out (-1: none); wrap: off the
+ * source's edge comes back from the other side (else left out). ---- */
+/* every screen row y from the source's row sy[y] (NULL: y; -1: left as it
+ * is; the source may have more rows than the screen), moved across by dx[y]
+ * (NULL: 0), wrapping round: a road, parallax */
+void fk_gfx_warp_h(const void *src, int pitch, const short *dx, const short *sy, int key);
+/* every column x moved down by dy[x], wrapping round: water, a flag */
+void fk_gfx_warp_v(const void *src, int pitch, const short *dy, int key);
+/* screen (x, y) shows source (m[0]x + m[1]y + m[2], m[3]x + m[4]y + m[5]),
+ * 16.16 fixed point: turned, zoomed, sheared */
+void fk_gfx_affine(const void *src, int sw, int sh, int pitch, const int m[6], int key, int wrap);
+/* the source turned deg degrees about its (sx, sy), zoomed per mille, that
+ * point at the screen's (cx, cy) */
+void fk_gfx_rotozoom(const void *src, int sw, int sh, int pitch, int sx, int sy, int deg, int zoom, int cx, int cy,
+                     int key, int wrap);
+/* n rows from y0, each from 6 ints in rows[]: x0, x1 (x1 not drawn), u, v,
+ * du, dv (16.16 source coordinates and their step a pixel): a floor in
+ * perspective, a window of any shape */
+void fk_gfx_span(const void *src, int sw, int sh, int pitch, int y0, int n, const int *rows, int key, int wrap);
+
+/* ---- pictures: PNG, JPEG (progressive too), BMP, GIF, TGA ---- */
+/* RGB888 (3 bytes a pixel) made to fit max_w x max_h (0: as it is) in your
+ * heap (free() it), its size in *w, *h; NULL: not a picture, no memory */
+unsigned char *fk_image_load(const char *path, int max_w, int max_h, int *w, int *h);
+/* onto the graphics screen at (x, y), made to fit max_w x max_h (0: the
+ * screen); 16-bit mode as it is, else the palette's nearest colours. 0 or -1 */
+int fk_image_draw(const char *path, int x, int y, int max_w, int max_h);
+
+/* ---- music in the background: MP3, FLAC, WAV, MOD (PicoMite's PLAY MP3).
+ * It decodes while the program calls the firmware, and stops when the program
+ * ends; fk_audio_* and the effects below are mixed with it. ---- */
+typedef struct {
+    int state;                      /* 0 none, 1 playing, 2 paused, 3 ended */
+    unsigned pos_ms, len_ms;        /* len_ms 0: not known (MOD) */
+} fk_music_t;
+int fk_music_play(const char *path);    /* 0, or -1 */
+void fk_music_stop(void);               /* faded out over 5 ms */
+void fk_music_pause(int on);
+void fk_music_seek(int seconds);        /* from where it is: -10 back, 10 on */
+void fk_music_volume(unsigned v);       /* 0..100 */
+int fk_music_info(fk_music_t *m);       /* the state */
+
+/* ---- sound effects: up to 8 at once over everything else (PicoMite's PLAY
+ * MODSAMPLE with LOOP, CHANGE and STOP) ---- */
+int fk_sound_load(const char *wav);     /* a WAV (any rate, 8-32 bits): its number, or -1 */
+void fk_sound_free(int sound);
+/* vol 0..100, pan -100 (left)..100, speed per mille (1000 as recorded, 0 too),
+ * loop: again and again until stopped. The voice (0..7) or -1 */
+int fk_sound_play(int sound, int vol, int pan, unsigned speed, int loop);
+void fk_sound_change(int voice, int vol, int pan, unsigned speed);   /* -1, -1000, 0: kept */
+void fk_sound_stop(int voice);          /* faded out over 5 ms; -1: all */
+int fk_sound_playing(int voice);
+
+/* ---- threads (PicoMite's THREAD START): fn(arg) alongside main() on a
+ * stack of its own (bytes, 2 KB at least). They take turns where the program
+ * waits (fk_yield, fk_sleep_ms, fk_gfx_vsync, fk_key_wait: at once; fk_key_get
+ * after 10 ms) and at fk_thread_yield(); never inside a library call. ---- */
+int fk_thread_start(void (*fn)(void *), void *arg, unsigned stack);   /* the thread (1..7), or -1 */
+void fk_thread_yield(void);
+int fk_thread_alive(int thread);
+void fk_thread_join(int thread);        /* until it has ended */
+void fk_thread_exit(void);              /* this thread ends (main's: the program) */
+int fk_thread_self(void);               /* 0: main */
+
 #define FK_BLACK 0
 #define FK_BLUE 1
 #define FK_GREEN 2

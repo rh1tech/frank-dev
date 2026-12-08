@@ -21,6 +21,11 @@ set(FRANK_DEV_SOURCES
     src/api/gfx.c
     src/api/dev.c
     src/api/tape.c
+    src/api/thread.c
+    src/api/lib.c
+    src/app/app.c
+    src/media/image.c
+    src/media/music.c
     src/ui/filedlg.c
     src/ui/canvas.c
     src/ui/setup.c
@@ -40,6 +45,14 @@ set(FRANK_DEV_SOURCES
     src/net/net_api.c
     src/lua/lua_run.c
     src/lua/lfk.c
+)
+
+# the decoders and libraries (third_party/media, cjson, regex: public domain, MIT), small rather than fast
+set(FRANK_DEV_LIB_SOURCES
+    third_party/media/picojpeg.c
+    third_party/media/hxcmod.c
+    third_party/cjson/cJSON.c
+    third_party/regex/re.c
 )
 
 # Lua 5.4 (third_party/lua, unmodified; MIT): its C library calls become the

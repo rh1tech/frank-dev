@@ -89,7 +89,7 @@ static void cmd_net(const char *a) {
     uint32_t n;
     const char *l;
     net_debug(&n, &l);
-    printf("net: %lu bytes from the module, the last line \"%s\"\n", (unsigned long)n, l);
+    printf("net: %lu bytes from the module at %u baud, the last line \"%s\"\n", (unsigned long)n, net_baud(), l);
 }
 
 static void cmd_keys(const char *a) {
@@ -116,12 +116,17 @@ static void cmd_mode(const char *a) { sys_request_res(atoi(a) == 800 ? VID_800x6
  * directories (frank-dos's console_put, after frank-ecat's; tools/upload.py).
  * The sender waits for a "+" after every 512 bytes, as they are written. */
 static void cmd_put(const char *a) {
-    char path[200];
+    /* the size is the last word, the path all before it: a path may have spaces */
+    char path[256];
     unsigned size;
-    if (sscanf(a, "%199s %u", path, &size) != 2) {
+    const char *sp = strrchr(a, ' ');
+    const size_t pn = sp ? (size_t)(sp - a) : 0;
+    if (!sp || !pn || pn >= sizeof path || sscanf(sp + 1, "%u", &size) != 1) {
         printf("PUT FAIL usage: put PATH SIZE\n");
         return;
     }
+    memcpy(path, a, pn);
+    path[pn] = 0;
     for (char *p = path + 1; *p; p++)
         if (*p == '/') {
             *p = 0;

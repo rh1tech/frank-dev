@@ -25,6 +25,9 @@ Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
 | `clock.c` | An analog clock from the board's RTC, with a tick. |
 | `matrix.c` | The digital rain, in Latin, Greek and Cyrillic. |
 | `piano.c` | Two octaves on the keyboard, eight notes at once, four sounds (F1-F4). |
+| `road.c` | A racing road with curves and stripes, every row from `fk_gfx_warp_h`. Left and right steer. |
+| `mode7.c` | A floor in perspective that turns, by `fk_gfx_span`. Arrows move and turn. |
+| `rotozoom.c` | A picture turned and zoomed (`fk_gfx_rotozoom`), Space: rippled like water (`fk_gfx_warp_v`). |
 
 ## Lua (`/frankdev/lua`)
 
@@ -50,6 +53,10 @@ Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
 | `devices.c` | The clock, pads, mouse, a beep, the expansion header's GPIO, PWM, I2C, SPI. |
 | `net.c`, `net.lua` | Wi-Fi status, DNS, an HTTP page, a TCP socket by hand. |
 | `tape.c` | The tape input's edges and tone. |
+| `music.c` | `run music.c SONG [EFFECT.wav]`: MP3, FLAC, WAV or MOD in the background, an effect over it with pan, speed and loop. |
+| `media.lua` | `run media.lua PICTURE SONG [EFFECT.wav]`: a picture, music and effects from Lua. |
+| `threads.c` | Three threads counting at their own pace while main waits for a key. |
+| `json.c` | cJSON and tiny-regex-c, both built in. |
 | `mandel.c`, `sieve.c` | Floating point and integer speed (compare `tools/fkcc -O2` builds). |
 | `spin.c`, `loop.lua` | A loop that never calls the firmware: Ctrl+C still stops it. |
 | `bad.c` | A compile error, for the IDE's Messages pane. |

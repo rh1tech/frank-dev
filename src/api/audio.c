@@ -25,6 +25,7 @@
 #include "hardware/sync.h"
 #else
 #define __not_in_flash_func(f) f
+#define __dmb() ((void)0)
 #endif
 
 #define OUT_RATE 44100u
@@ -76,11 +77,159 @@ static volatile uint32_t pend_head, pend_tail;
 
 static unsigned pend_room(void) { return PEND - (pend_head - pend_tail); }
 
+/* A PicoMite app's sound (app/app.c): its fill(buf, frames) makes FILL_N
+ * frames at OUT_RATE at a time, called from here (the guard's interrupt)
+ * while the buffer holds less than FILL_AHEAD; held off while it is locked */
+#define FILL_N 1024u
+#define FILL_AHEAD (3u * FILL_N)
+static void (*volatile fill_fn)(int16_t *buf, uint32_t frames);
+static volatile bool fill_held;
+static uint32_t fill_buf[FILL_N] FRANK_PSRAM_BSS;
+
+static void out(uint32_t *f, unsigned n);
+static void __not_in_flash_func(fill_more)(void) {
+    void (*fn)(int16_t *, uint32_t) = fill_fn;
+    if (!fn || fill_held) return;
+    while (pend_head - pend_tail < FILL_AHEAD) {
+        fn((int16_t *)fill_buf, FILL_N);
+        out(fill_buf, FILL_N);
+    }
+}
+
+/* ---- the mixer: the music and up to NVOICE sound effects over the stream ---- */
+
+#define NVOICE 8
+#define FADE 220u                   /* frames: 5 ms, a stopped sound faded out (PicoMite #169) */
+typedef struct {
+    const int16_t *data;            /* frames of ch channels */
+    uint32_t frames, ch;
+    uint32_t pos, step;             /* 16.16 frames: where, and how far an output frame */
+    int vol_l, vol_r;               /* 0..256 */
+    uint32_t fade;                  /* frames left of the fade, 0: none */
+    bool loop;
+    volatile bool on;
+} voice_t;
+static voice_t voice[NVOICE];
+static volatile int voices_on;
+static void (*volatile music_mix)(int32_t *lr, unsigned n);
+
+void audio_set_music(void (*mix)(int32_t *lr, unsigned n)) { music_mix = mix; }
+
+static void pan_vol(voice_t *v, int vol, int pan) {
+    vol = vol < 0 ? 0 : vol > 100 ? 100 : vol;
+    pan = pan < -100 ? -100 : pan > 100 ? 100 : pan;
+    /* the near side at the full volume, the far one less as the pan goes over */
+    v->vol_l = vol * 256 / 100 * (pan > 0 ? 100 - pan : 100) / 100;
+    v->vol_r = vol * 256 / 100 * (pan < 0 ? 100 + pan : 100) / 100;
+}
+
+int audio_voice_start(const int16_t *data, uint32_t frames, int ch, uint32_t rate, int vol, int pan, bool loop) {
+    if (!data || !frames || ch < 1 || ch > 2 || !rate) return -1;
+    for (int i = 0; i < NVOICE; i++)
+        if (!voice[i].on) {
+            voice_t *v = &voice[i];
+            v->data = data, v->frames = frames, v->ch = (uint32_t)ch;
+            v->pos = 0, v->step = (uint32_t)(((uint64_t)rate << 16) / OUT_RATE);
+            v->fade = 0, v->loop = loop;
+            pan_vol(v, vol, pan);
+            __dmb();
+            v->on = true;
+            voices_on = 1;
+            return i;
+        }
+    return -1;
+}
+
+/* -1 keeps what it was; rate 0 too */
+void audio_voice_change(int i, int vol, int pan, uint32_t rate) {
+    if (i < 0 || i >= NVOICE || !voice[i].on) return;
+    voice_t *v = &voice[i];
+    if (vol >= 0 || pan != -1000) {
+        const int ov = (v->vol_l > v->vol_r ? v->vol_l : v->vol_r) * 100 / 256;
+        const int op = v->vol_l == v->vol_r ? 0 : v->vol_l > v->vol_r ? -(100 - v->vol_r * 100 / (v->vol_l ? v->vol_l : 1))
+                                                                     : 100 - v->vol_l * 100 / (v->vol_r ? v->vol_r : 1);
+        pan_vol(v, vol >= 0 ? vol : ov, pan != -1000 ? pan : op);
+    }
+    if (rate) v->step = (uint32_t)(((uint64_t)rate << 16) / OUT_RATE);
+}
+
+/* faded out over 5 ms; -1: all of them; a voice that uses `data` (the sample going) at once */
+void audio_voice_stop(int i) {
+    for (int k = 0; k < NVOICE; k++)
+        if ((i < 0 || k == i) && voice[k].on && !voice[k].fade) voice[k].fade = FADE;
+}
+void audio_voice_drop_data(const void *data) {
+    for (int k = 0; k < NVOICE; k++)
+        if (voice[k].on && voice[k].data == data) voice[k].on = false;
+}
+bool audio_voice_playing(int i) { return i >= 0 && i < NVOICE && voice[i].on; }
+
+static void __not_in_flash_func(voices_mix)(int32_t *acc, unsigned n) {
+    int any = 0;
+    for (int k = 0; k < NVOICE; k++) {
+        voice_t *v = &voice[k];
+        if (!v->on) continue;
+        any = 1;
+        const uint32_t end = v->frames << 16;
+        for (unsigned i = 0; i < n; i++) {
+            if (v->pos >= end) {
+                if (!v->loop) { v->on = false; break; }
+                v->pos -= end;
+            }
+            const int16_t *s = &v->data[(v->pos >> 16) * v->ch];
+            int l = s[0], r = v->ch == 2 ? s[1] : s[0];
+            int vl = v->vol_l, vr = v->vol_r;
+            if (v->fade) {
+                vl = vl * (int)v->fade / (int)FADE, vr = vr * (int)v->fade / (int)FADE;
+                if (--v->fade == 0) { v->on = false; break; }
+            }
+            acc[2 * i] += l * vl >> 8;
+            acc[2 * i + 1] += r * vr >> 8;
+            v->pos += v->step;
+        }
+    }
+    voices_on = any;
+}
+
 /* as much of the buffer as the outputs take; from the guard's interrupt, and
- * with interrupts off from the program's side */
+ * with interrupts off from the program's side. With music or effects playing,
+ * as much as the outputs take whatever the buffer holds, mixed over it. */
+#define MIXN 128u
 void __not_in_flash_func(audio_drain)(void) {
+    fill_more();
     uint32_t t = pend_tail;
     unsigned n = pend_head - t, r = room();
+    if (music_mix || voices_on) {
+        static int32_t acc[2 * MIXN];
+        static uint32_t mixed[MIXN];
+        while (r) {
+            const unsigned k = r < MIXN ? r : MIXN;
+            for (unsigned i = 0; i < k; i++) {
+                if (n) {
+                    const uint32_t f = pend[t++ & (PEND - 1)];
+                    n--;
+                    acc[2 * i] = (int16_t)(f & 0xFFFF), acc[2 * i + 1] = (int16_t)(f >> 16);
+                } else acc[2 * i] = acc[2 * i + 1] = 0;
+            }
+            /* the music and the effects at the settings' volume (the stream has it already) */
+            static int32_t add[2 * MIXN];
+            memset(add, 0, sizeof(int32_t) * 2 * k);
+            void (*mm)(int32_t *, unsigned) = music_mix;
+            if (mm) mm(add, k);
+            voices_mix(add, k);
+            for (unsigned i = 0; i < k; i++) {
+                int32_t l = acc[2 * i] + (add[2 * i] * gain >> 8), rr = acc[2 * i + 1] + (add[2 * i + 1] * gain >> 8);
+                l = l < -32768 ? -32768 : l > 32767 ? 32767 : l;
+                rr = rr < -32768 ? -32768 : rr > 32767 ? 32767 : rr;
+                mixed[i] = (uint16_t)l | (uint32_t)(uint16_t)rr << 16;
+            }
+            frank_hdmi_audio_write(mixed, k);
+            if (analog >= 0) frank_audio_write(mixed, k);
+            r -= k;
+        }
+        pend_tail = t;
+        return;
+    }
     if (n > r) n = r;
     while (n) {
         const unsigned at = t & (PEND - 1), k = n < PEND - at ? n : PEND - at;
@@ -101,15 +250,38 @@ static void drain(void) {
 #endif
 }
 
-static void out(uint32_t *f, unsigned n) {
+static void __not_in_flash_func(put)(uint32_t *f, unsigned n) {
     if (gain != 256)
         for (unsigned i = 0; i < n; i++)
             f[i] = (uint16_t)scale((int16_t)(f[i] & 0xFFFF)) | (uint32_t)(uint16_t)scale((int16_t)(f[i] >> 16)) << 16;
     uint32_t h = pend_head;
     for (unsigned i = 0; i < n; i++) pend[h++ & (PEND - 1)] = f[i];
     pend_head = h;
-    drain();
 }
+
+static void __not_in_flash_func(out)(uint32_t *f, unsigned n) {
+    put(f, n);
+    if (!fill_fn) drain();          /* (an app's fill runs inside audio_drain already) */
+}
+
+int audio_fill_start(void (*fill)(int16_t *buf, uint32_t frames)) {
+    if (fill_fn || open_) return -2;
+    fill_held = false;
+    for (int i = 0; i < 2; i++) {   /* the first two before it returns */
+        fill((int16_t *)fill_buf, FILL_N);
+        put(fill_buf, FILL_N);
+    }
+    fill_fn = fill;
+    drain();
+    return (int)OUT_RATE;
+}
+
+void audio_fill_stop(void) {
+    fill_fn = NULL;
+    fill_held = false;
+}
+
+void audio_fill_hold(bool on) { fill_held = on; }
 
 static int fk_audio_open(unsigned rate) {
     if (rate < 1000 || rate > 96000) return -1;
@@ -147,7 +319,27 @@ static unsigned fk_audio_free(void) {
     return (unsigned)(((uint64_t)pend_room() * step) >> 16);
 }
 
-static void fk_audio_close(void) { open_ = false; }
+/* what is still queued ends in a 5 ms fade rather than a click (PicoMite #169) */
+static void fade_tail(void) {
+#ifndef FRANK_HOST
+    const uint32_t st = save_and_disable_interrupts();
+#endif
+    const uint32_t have = pend_head - pend_tail, n = have < FADE ? have : FADE;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t *f = &pend[(pend_head - n + i) & (PEND - 1)];
+        const int g = (int)(n - i);                 /* n .. 1 */
+        const int l = (int16_t)(*f & 0xFFFF) * g / (int)n, r = (int16_t)(*f >> 16) * g / (int)n;
+        *f = (uint16_t)l | (uint32_t)(uint16_t)r << 16;
+    }
+#ifndef FRANK_HOST
+    restore_interrupts(st);
+#endif
+}
+
+static void fk_audio_close(void) {
+    if (open_) fade_tail();
+    open_ = false;
+}
 
 /* the volume for this run, 0..100 (the settings' comes back when it ends) */
 static void fk_audio_volume(unsigned v) { gain = (int)(v > 100 ? 100 : v) * 256 / 100; }
@@ -174,6 +366,9 @@ static void fk_beep(unsigned hz, unsigned ms) {
 }
 
 void audio_prog_end(void) {
+    if (open_ || fill_fn) fade_tail();
+    audio_fill_stop();
+    audio_voice_stop(-1);
     open_ = false;
     gain = cfg.volume * 256 / 100;
 }

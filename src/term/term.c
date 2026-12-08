@@ -79,6 +79,16 @@ void term_goto(int x, int y) {
     sync_cursor();
 }
 void term_where(int *x, int *y) { *x = cx, *y = cy; }
+void term_size(int *w, int *h) {
+    ensure_win();
+    *w = ww, *h = wh;
+}
+/* from the cursor: 0 to the line's end, 1 its start, 2 the whole line */
+void term_erase_line(int how) {
+    ensure_win();
+    const int x0 = how == 0 ? cx : 0, x1 = how == 1 ? cx + 1 : ww;
+    if (x1 > x0) scr_fill(wx + x0, wy + cy, x1 - x0, 1, ' ', attr);
+}
 void term_show_cursor(bool on) {
     cur_vis = on;
     sync_cursor();

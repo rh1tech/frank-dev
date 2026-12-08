@@ -384,11 +384,192 @@ static int l_tape_read(lua_State *L) {
     return 2;
 }
 
+/* ---- PicoMite V8's additions: raster effects, pictures, music, effects, JSON ---- */
+
+/* fk.gfx.warp_h(src, pitch, dx [, sy [, key]]): src a string in the screen's format, dx and sy tables (1-based rows) */
+static short *short_table(lua_State *L, int i, int n) {
+    if (lua_isnoneornil(L, i)) return NULL;
+    luaL_checktype(L, i, LUA_TTABLE);
+    short *v = lua_newuserdatauv(L, (size_t)n * sizeof(short), 0);
+    lua_pop(L, 1);                  /* (kept alive by the call's duration: the collector runs at allocations only) */
+    for (int k = 0; k < n; k++) {
+        lua_rawgeti(L, i, k + 1);
+        v[k] = (short)lua_tointeger(L, -1);
+        lua_pop(L, 1);
+    }
+    return v;
+}
+static int screen_wh(int *w, int *h) {
+    gfx_info_t_ g;
+    if (!CALL(int (*)(gfx_info_t_ *), "fk_gfx_info")(&g)) return 0;
+    *w = g.w, *h = g.h;
+    return 1;
+}
+static int l_gwarph(lua_State *L) {
+    int w, h;
+    if (!screen_wh(&w, &h)) return 0;
+    const char *src = luaL_checkstring(L, 1);
+    CALL(void (*)(const void *, int, const short *, const short *, int), "fk_gfx_warp_h")
+    (src, int_at(L, 2), short_table(L, 3, h), short_table(L, 4, h), opt_int(L, 5, -1));
+    return 0;
+}
+static int l_gwarpv(lua_State *L) {
+    int w, h;
+    if (!screen_wh(&w, &h)) return 0;
+    const char *src = luaL_checkstring(L, 1);
+    CALL(void (*)(const void *, int, const short *, int), "fk_gfx_warp_v")(src, int_at(L, 2), short_table(L, 3, w), opt_int(L, 4, -1));
+    return 0;
+}
+/* fk.gfx.rotozoom(src, sw, sh, pitch, sx, sy, deg, zoom, cx, cy [, key [, wrap]]) */
+static int l_grotozoom(lua_State *L) {
+    const char *src = luaL_checkstring(L, 1);
+    CALL(void (*)(const void *, int, int, int, int, int, int, int, int, int, int, int), "fk_gfx_rotozoom")
+    (src, int_at(L, 2), int_at(L, 3), int_at(L, 4), int_at(L, 5), int_at(L, 6), int_at(L, 7), int_at(L, 8), int_at(L, 9),
+     int_at(L, 10), opt_int(L, 11, -1), lua_toboolean(L, 12));
+    return 0;
+}
+
+#ifndef FRANK_PLAYER              /* (the players carry no decoders: src/media) */
+static int l_image_draw(lua_State *L) {
+    lua_pushboolean(L, CALL(int (*)(const char *, int, int, int, int), "fk_image_draw")(
+                           luaL_checkstring(L, 1), opt_int(L, 2, 0), opt_int(L, 3, 0), opt_int(L, 4, 0), opt_int(L, 5, 0)) == 0);
+    return 1;
+}
+/* fk.image.load(path [, max_w, max_h]): w, h, the RGB bytes as a string; nil */
+static int l_image_load(lua_State *L) {
+    int w = 0, h = 0;
+    unsigned char *p = CALL(unsigned char *(*)(const char *, int, int, int *, int *), "fk_image_load")(
+        luaL_checkstring(L, 1), opt_int(L, 2, 0), opt_int(L, 3, 0), &w, &h);
+    if (!p) return 0;
+    lua_pushinteger(L, w), lua_pushinteger(L, h);
+    lua_pushlstring(L, (const char *)p, (size_t)w * h * 3);
+    heap_free(&prog_heap, p);       /* (the program's heap, as a C program's free() is) */
+    return 3;
+}
+
+typedef struct { int state; unsigned pos_ms, len_ms; } music_t_;
+static int l_mplay(lua_State *L) { lua_pushboolean(L, CALL(int (*)(const char *), "fk_music_play")(luaL_checkstring(L, 1)) == 0); return 1; }
+static int l_mstop(lua_State *L) { CALL(void (*)(void), "fk_music_stop")(); (void)L; return 0; }
+static int l_mpause(lua_State *L) { CALL(void (*)(int), "fk_music_pause")(lua_isnone(L, 1) ? 1 : lua_toboolean(L, 1)); return 0; }
+static int l_mseek(lua_State *L) { CALL(void (*)(int), "fk_music_seek")(int_at(L, 1)); return 0; }
+static int l_mvol(lua_State *L) { CALL(void (*)(unsigned), "fk_music_volume")((unsigned)int_at(L, 1)); return 0; }
+/* fk.music.info(): state ("none", "playing", "paused", "ended"), pos_ms, len_ms */
+static int l_minfo(lua_State *L) {
+    static const char *const st[] = {"none", "playing", "paused", "ended"};
+    music_t_ m;
+    const int s = CALL(int (*)(music_t_ *), "fk_music_info")(&m);
+    lua_pushstring(L, st[s & 3]), lua_pushinteger(L, m.pos_ms), lua_pushinteger(L, m.len_ms);
+    return 3;
+}
+static int l_sload(lua_State *L) {
+    const int id = CALL(int (*)(const char *), "fk_sound_load")(luaL_checkstring(L, 1));
+    if (id < 0) return 0;
+    lua_pushinteger(L, id);
+    return 1;
+}
+static int l_sfree(lua_State *L) { CALL(void (*)(int), "fk_sound_free")(int_at(L, 1)); return 0; }
+/* fk.sound.play(sound [, vol [, pan [, speed [, loop]]]]): the voice, or nil */
+static int l_splay(lua_State *L) {
+    const int v = CALL(int (*)(int, int, int, unsigned, int), "fk_sound_play")(
+        int_at(L, 1), opt_int(L, 2, 100), opt_int(L, 3, 0), (unsigned)opt_int(L, 4, 1000), lua_toboolean(L, 5));
+    if (v < 0) return 0;
+    lua_pushinteger(L, v);
+    return 1;
+}
+static int l_schange(lua_State *L) {
+    CALL(void (*)(int, int, int, unsigned), "fk_sound_change")(int_at(L, 1), opt_int(L, 2, -1), opt_int(L, 3, -1000),
+                                                                (unsigned)opt_int(L, 4, 0));
+    return 0;
+}
+static int l_sstop(lua_State *L) { CALL(void (*)(int), "fk_sound_stop")(opt_int(L, 1, -1)); return 0; }
+static int l_splaying(lua_State *L) { lua_pushboolean(L, CALL(int (*)(int), "fk_sound_playing")(int_at(L, 1))); return 1; }
+#endif
+static int l_time_sync(lua_State *L) { lua_pushboolean(L, CALL(int (*)(void), "fk_time_sync")() == 0); return 1; }
+
+/* fk.json.decode(text): a Lua value (null as nil in tables' places: left out); fk.json.encode(value) */
+#include "cJSON.h"
+static void j_push(lua_State *L, const cJSON *j, int depth) {
+    if (depth > 64) { lua_pushnil(L); return; }
+    if (cJSON_IsObject(j)) {
+        lua_createtable(L, 0, 8);
+        for (const cJSON *c = j->child; c; c = c->next) {
+            j_push(L, c, depth + 1);
+            lua_setfield(L, -2, c->string ? c->string : "");
+        }
+    } else if (cJSON_IsArray(j)) {
+        lua_createtable(L, cJSON_GetArraySize(j), 0);
+        int i = 1;
+        for (const cJSON *c = j->child; c; c = c->next, i++) {
+            j_push(L, c, depth + 1);
+            lua_rawseti(L, -2, i);
+        }
+    } else if (cJSON_IsString(j)) lua_pushstring(L, j->valuestring);
+    else if (cJSON_IsNumber(j)) {
+        const double d = j->valuedouble;
+        if (d == (double)(lua_Integer)d && d > -9e15 && d < 9e15) lua_pushinteger(L, (lua_Integer)d);
+        else lua_pushnumber(L, d);
+    } else if (cJSON_IsBool(j)) lua_pushboolean(L, cJSON_IsTrue(j));
+    else lua_pushnil(L);
+}
+static int l_jdecode(lua_State *L) {
+    cJSON *j = cJSON_Parse(luaL_checkstring(L, 1));
+    if (!j) {
+        lua_pushnil(L);
+        lua_pushstring(L, "not JSON");
+        return 2;
+    }
+    j_push(L, j, 0);
+    cJSON_Delete(j);
+    return 1;
+}
+static cJSON *j_make(lua_State *L, int i, int depth) {
+    switch (lua_type(L, i)) {
+        case LUA_TBOOLEAN: return cJSON_CreateBool(lua_toboolean(L, i));
+        case LUA_TNUMBER: return cJSON_CreateNumber(lua_tonumber(L, i));
+        case LUA_TSTRING: return cJSON_CreateString(lua_tostring(L, i));
+        case LUA_TTABLE: {
+            if (depth > 64) return cJSON_CreateNull();
+            i = lua_absindex(L, i);
+            const lua_Unsigned n = lua_rawlen(L, i);
+            cJSON *o;
+            if (n > 0) {
+                o = cJSON_CreateArray();
+                for (lua_Unsigned k = 1; k <= n; k++) {
+                    lua_rawgeti(L, i, (lua_Integer)k);
+                    cJSON_AddItemToArray(o, j_make(L, -1, depth + 1));
+                    lua_pop(L, 1);
+                }
+            } else {
+                o = cJSON_CreateObject();
+                lua_pushnil(L);
+                while (lua_next(L, i)) {
+                    lua_pushvalue(L, -2);
+                    const char *k = lua_tostring(L, -1);
+                    if (k) cJSON_AddItemToObject(o, k, j_make(L, -2, depth + 1));
+                    lua_pop(L, 2);
+                }
+            }
+            return o;
+        }
+        default: return cJSON_CreateNull();
+    }
+}
+static int l_jencode(lua_State *L) {
+    luaL_checkany(L, 1);
+    cJSON *j = j_make(L, 1, 0);
+    char *s = lua_toboolean(L, 2) ? cJSON_Print(j) : cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!s) return 0;
+    lua_pushstring(L, s);
+    cJSON_free(s);
+    return 1;
+}
+
 /* ---- the table ---- */
 static const luaL_Reg top[] = {
     {"yield", l_yield}, {"break_requested", l_break}, {"time_us", l_time_us}, {"sleep", l_sleep},
     {"attr", l_attr}, {"key", l_key}, {"key_wait", l_key_wait}, {"key_event", l_key_event},
-    {"mouse", l_mouse}, {"pad", l_pad}, {"beep", l_beep}, {NULL, NULL}};
+    {"mouse", l_mouse}, {"pad", l_pad}, {"beep", l_beep}, {"time_sync", l_time_sync}, {NULL, NULL}};
 static const luaL_Reg text[] = {
     {"cols", l_cols}, {"rows", l_rows}, {"put", l_put}, {"puts", l_puts}, {"fill", l_fill}, {"attr", l_tattr},
     {"at", l_at}, {"clear", l_clear}, {"cursor", l_cursor}, {"color", l_color}, {NULL, NULL}};
@@ -396,7 +577,18 @@ static const luaL_Reg gfx[] = {
     {"open", l_gopen}, {"close", l_gclose}, {"info", l_ginfo}, {"double", l_gdouble}, {"flip", l_gflip},
     {"palette", l_gpal}, {"palette_get", l_gpalget}, {"vsync", l_gvsync}, {"frame", l_gframe}, {"clear", l_gclear},
     {"pixel", l_gpixel}, {"get", l_gget}, {"line", l_gline}, {"rect", l_grect}, {"fill", l_gfill},
-    {"circle", l_gcircle}, {"disc", l_gdisc}, {"text", l_gtext}, {"blit", l_gblit}, {"pace", l_gpace}, {NULL, NULL}};
+    {"circle", l_gcircle}, {"disc", l_gdisc}, {"text", l_gtext}, {"blit", l_gblit}, {"pace", l_gpace},
+    {"warp_h", l_gwarph}, {"warp_v", l_gwarpv}, {"rotozoom", l_grotozoom}, {NULL, NULL}};
+#ifndef FRANK_PLAYER
+static const luaL_Reg image[] = {{"draw", l_image_draw}, {"load", l_image_load}, {NULL, NULL}};
+static const luaL_Reg music[] = {
+    {"play", l_mplay}, {"stop", l_mstop}, {"pause", l_mpause}, {"seek", l_mseek}, {"volume", l_mvol}, {"info", l_minfo},
+    {NULL, NULL}};
+static const luaL_Reg sound[] = {
+    {"load", l_sload}, {"free", l_sfree}, {"play", l_splay}, {"change", l_schange}, {"stop", l_sstop},
+    {"playing", l_splaying}, {NULL, NULL}};
+#endif
+static const luaL_Reg json[] = {{"decode", l_jdecode}, {"encode", l_jencode}, {NULL, NULL}};
 static const luaL_Reg audio[] = {
     {"open", l_aopen}, {"write", l_awrite}, {"free", l_afree}, {"close", l_aclose}, {"volume", l_avol},
     {"beep", l_beep}, {NULL, NULL}};
@@ -446,6 +638,12 @@ int luaopen_fk(lua_State *L) {
     sub(L, "spi", spi);
     sub(L, "net", net);
     sub(L, "tape", tape);
+#ifndef FRANK_PLAYER
+    sub(L, "image", image);
+    sub(L, "music", music);
+    sub(L, "sound", sound);
+#endif
+    sub(L, "json", json);
     for (unsigned i = 0; i < sizeof consts / sizeof consts[0]; i++) {
         lua_pushinteger(L, consts[i].v);
         lua_setfield(L, -2, consts[i].name);

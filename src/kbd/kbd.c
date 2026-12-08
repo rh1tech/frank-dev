@@ -139,7 +139,9 @@ bool kbd_raw_get(kbd_raw_t *e) {
     return true;
 }
 
+static void inj_drop(void);
 void kbd_flush(void) {
+    inj_drop();
     qt = qh;
     rt = rh;
     break_seen = false;
@@ -252,15 +254,33 @@ void kbd_set_switch(int keys) { switch_keys = keys; }
 
 /* a key typed from the console also goes down and, 150 ms later, up in the raw
  * queue, so programs that read held keys can be driven from the bench */
+/* The keys typed from the console, played to the held-key queue one after
+ * another as fingers would: the modifiers and the key down, up 60 ms later,
+ * the next 40 ms after that (a program that scans held keys, an emulator's
+ * keyboard matrix, sees each one alone) */
 static struct {
-    uint8_t hid, hmods;
-    uint32_t at;
-} ups[8];
+    uint8_t hid, want, hmods;
+} inj[64];
+static unsigned inj_head, inj_tail;
+static int inj_phase;               /* 0 idle, 1 down (until inj_at), 2 the gap */
+static uint32_t inj_at;
+static const uint8_t mod_hid[4] = {0xE1, 0xE0, 0xE2, 0xE3};   /* Shift, Ctrl, Alt, GUI */
 
-static uint8_t hid_of(uint32_t code) {
+static uint8_t hid_of(uint32_t code, bool *shift) {
+    static const char plain[] = "-=[]\\#;'`,./", shifted[] = "_+{}|~:\"~<>?";
+    static const uint8_t usage[] = {0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
+    static const char num_shift[] = ")!@#$%^&*(";
+    *shift = false;
     if (code >= 'a' && code <= 'z') return (uint8_t)(0x04 + code - 'a');
-    if (code >= 'A' && code <= 'Z') return (uint8_t)(0x04 + code - 'A');
+    if (code >= 'A' && code <= 'Z') return *shift = true, (uint8_t)(0x04 + code - 'A');
     if (code >= '1' && code <= '9') return (uint8_t)(0x1E + code - '1');
+    if (code < 0x80 && code > ' ') {
+        const char *p = strchr(num_shift, (int)code);
+        if (p) return *shift = true, p == num_shift ? 0x27 : (uint8_t)(0x1E + (p - num_shift) - 1);
+        if ((p = strchr(plain, (int)code)) != NULL && code != '#') return usage[p - plain];
+        if ((p = strchr(shifted, (int)code)) != NULL && code != '~') return *shift = true, usage[p - shifted];
+        if (code == '~') return *shift = true, 0x35;
+    }
     switch (code) {
         case '0': return 0x27;
         case KEY_ENTER: return 0x28;
@@ -268,6 +288,12 @@ static uint8_t hid_of(uint32_t code) {
         case KEY_BS: return 0x2A;
         case KEY_TAB: return 0x2B;
         case ' ': return 0x2C;
+        case KEY_INS: return 0x49;
+        case KEY_HOME: return 0x4A;
+        case KEY_PGUP: return 0x4B;
+        case KEY_DEL: return 0x4C;
+        case KEY_END: return 0x4D;
+        case KEY_PGDN: return 0x4E;
         case KEY_RIGHT: return 0x4F;
         case KEY_LEFT: return 0x50;
         case KEY_DOWN: return 0x51;
@@ -283,34 +309,45 @@ void kbd_push(uint32_t code, uint8_t mods) {
     }
     if (code == 'c' && (mods & KMOD_CTRL)) break_seen = true;
     put((kbd_key_t){code, mods, 0});
-    const uint8_t hid = hid_of(code);
-    if (!hid) return;
-    const uint8_t hmods = (uint8_t)(((mods & KMOD_SHIFT) || (code >= 'A' && code <= 'Z') ? 0x02 : 0) |
-                                    ((mods & KMOD_CTRL) ? 0x01 : 0) | ((mods & KMOD_ALT) ? 0x04 : 0));
-    /* the modifiers as keys of their own, down before the key and up after it,
-     * as a keyboard sends them: programs that read held keys see Ctrl itself */
-    static const uint8_t mod_hid[4] = {0xE1, 0xE0, 0xE2, 0xE3};   /* Shift, Ctrl, Alt, GUI */
-    const uint8_t want = (uint8_t)(mods | ((hmods & 0x02) ? KMOD_SHIFT : 0));
-    for (int m = 0; m < 4; m++)
-        if (want & (1 << m)) raw_put(mod_hid[m], true, hmods);
-    raw_put(hid, true, hmods);
-    const uint32_t at = time_us_32() + 150000u;
-    int slot = 0;
-    for (int m = -1; m < 4; m++) {                 /* the key first, then its modifiers */
-        if (m >= 0 && !(want & (1 << m))) continue;
-        while (slot < 8 && ups[slot].hid) slot++;
-        if (slot == 8) break;
-        ups[slot].hid = m < 0 ? hid : mod_hid[m], ups[slot].hmods = hmods, ups[slot].at = at;
+    bool shift;
+    const uint8_t hid = hid_of(code, &shift);
+    if (!hid || inj_head - inj_tail >= 64) return;
+    const uint8_t want = (uint8_t)(mods | (shift ? KMOD_SHIFT : 0));
+    const uint8_t hmods = (uint8_t)((want & KMOD_SHIFT ? 0x02 : 0) | (want & KMOD_CTRL ? 0x01 : 0) |
+                                    (want & KMOD_ALT ? 0x04 : 0) | (want & KMOD_GUI ? 0x08 : 0));
+    inj[inj_head++ & 63] = (typeof(inj[0])){hid, want, hmods};
+}
+
+/* the keys typed from the console and not yet played: gone (a key down is let up) */
+static void inj_drop(void) {
+    if (inj_phase == 1) {
+        const typeof(inj[0]) *k = &inj[inj_tail & 63];
+        raw_put(k->hid, false, 0);
+        for (int m = 0; m < 4; m++)
+            if (k->want & (1 << m)) raw_put(mod_hid[m], false, 0);
     }
+    inj_tail = inj_head, inj_phase = 0;
 }
 
 static void release_injected(void) {
     const uint32_t now = time_us_32();
-    for (int i = 0; i < 8; i++)
-        if (ups[i].hid && (int32_t)(now - ups[i].at) >= 0) {
-            raw_put(ups[i].hid, false, 0);
-            ups[i].hid = 0;
-        }
+    if (inj_phase && (int32_t)(now - inj_at) < 0) return;
+    if (inj_phase == 1) {                            /* the key up, then its modifiers */
+        const typeof(inj[0]) *k = &inj[inj_tail & 63];
+        raw_put(k->hid, false, 0);
+        for (int m = 0; m < 4; m++)
+            if (k->want & (1 << m)) raw_put(mod_hid[m], false, 0);
+        inj_tail++;
+        inj_phase = 2, inj_at = now + 40000u;
+        return;
+    }
+    inj_phase = 0;
+    if (inj_tail == inj_head) return;
+    const typeof(inj[0]) *k = &inj[inj_tail & 63];  /* the modifiers down, then the key */
+    for (int m = 0; m < 4; m++)
+        if (k->want & (1 << m)) raw_put(mod_hid[m], true, k->hmods);
+    raw_put(k->hid, true, k->hmods);
+    inj_phase = 1, inj_at = now + 60000u;
 }
 
 static const struct { const char *n; uint32_t c; } names[] = {

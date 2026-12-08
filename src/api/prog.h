@@ -40,12 +40,35 @@ extern bool heap_failed;
  * Ctrl+Break. Files are closed, memory freed, the console put back after. */
 int prog_call_main(int (*prog_main)(int, char **), int argc, char **argv);
 bool prog_running(void);
+/* fn after this run ends, however it ends (exit, Ctrl+Break), before its
+ * files and heap go: what a run of its own kind took (app/app.c) */
+void prog_at_end(void (*fn)(void));
 /* the running program's file (argv[0]), or NULL: for the crash screen */
 const char *prog_current(void);
 void prog_exit(int code) __attribute__((noreturn));
+/* thread mode back on the main stack (a PicoMite app runs on the process
+ * stack: app/app.c), before a longjmp to a frame of the main one */
+static inline __attribute__((always_inline)) void prog_main_stack(void) {
+#ifndef FRANK_HOST
+    __asm volatile("mrs r0, control\n"
+                   "bic r0, r0, #2\n"
+                   "msr control, r0\n"
+                   "isb\n"
+                   "movs r0, #0\n"
+                   "msr psplim, r0\n" ::: "r0", "memory");
+#endif
+}
 /* from every library call: the system kept alive (watchdog, keys, console),
  * and the program stopped on Ctrl+Break */
 void prog_service(void);
+/* A program that takes Ctrl+C itself (a PicoMite app: its poll()): a break is
+ * kept for prog_break_take() instead of ending the run. One left untaken for
+ * 2 s, then another, ends it all the same (a program that stopped polling). */
+void prog_soft_break(bool on);
+bool prog_break_take(void);     /* a break since the last call (clears it) */
+bool prog_break_pending(void);  /* the same, left set */
+/* the break just seen (kbd_break): true if it ends the run */
+bool prog_break_note(void);
 
 /* the console's output, UTF-8 bytes (shared with the compiler's messages) */
 void con_write(const char *s, size_t n);

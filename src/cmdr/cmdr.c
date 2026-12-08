@@ -33,6 +33,7 @@
 #include "term/term.h"
 #include "ui/setup.h"
 #include "ui/ui.h"
+#include "media/media.h"
 #include "util/text.h"
 #include "video/vid.h"
 
@@ -79,7 +80,7 @@ static bool is_exec(const char *name) {
     const char *d = strrchr(name, '.');
     if (!d) return false;
     return !strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".lua") || !strcasecmp(d, ".h") ||
-           !strcasecmp(d, ".rsp") || !strcasecmp(d, ".uf2");
+           !strcasecmp(d, ".rsp") || !strcasecmp(d, ".uf2") || !strcasecmp(d, ".app");
 }
 
 static fsx_entry_t *cur_entry(panel_t *p) { return p->l.n ? &p->l.e[p->cur] : NULL; }
@@ -543,7 +544,9 @@ static void view_current(void) {
     if (!e || (e->attr & AM_DIR)) return;
     char path[FSX_PATH];
     fsx_join(p->path, e->name, path);
-    cmdr_view(path);
+    if (image_is(path)) image_view(path);
+    else if (music_is(path)) music_view(path);
+    else cmdr_view(path);
     draw_all();
 }
 
@@ -824,7 +827,8 @@ static void open_current(void) {
         draw_all();
         return;
     }
-    if (d && (!strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua"))) {
+    if (d && (!strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua") ||
+              !strcasecmp(d, ".app"))) {
         char line[FSX_PATH + 8];
         snprintf(line, sizeof line, "run %s", e->name);
         run_command(line);

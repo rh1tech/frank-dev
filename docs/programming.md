@@ -116,6 +116,37 @@ the firmware's: Cortex-M33, Thumb-2, FPU code with soft-float calls (`softfp`),
 `uf2 game.elf` on the board makes such a program, or any other, a firmware of
 its own ([usage.md](usage.md#a-program-as-a-firmware)).
 
+## PicoMite programs
+
+A program built for PicoMite V8's loader (`RUN "name.app"`) runs here too
+([usage.md](usage.md#picomite-programs-app)). `third_party/picomite/tools/sdk`
+is PicoMite's SDK (MIT): newlib, a `crt0`, the linker script and `mkimage.py`,
+which makes the `.app` from an ELF linked at 0x11000000 with its relocations.
+
+```
+python3 third_party/picomite/tools/sdk/build.py out/hello.app hello.c
+python3 third_party/picomite/tools/sdk/build.py out/game.app main.c gfx.c --stack 65536 --sram gfx.c
+```
+
+The program includes `cmm2.h` and calls the firmware through `cmm2->...`
+(`loader/pmimg.h` lists the services; `tools/sdk/README.md` and its
+`examples/` show each group). Ordinary C works through newlib: `printf` to
+the screen, `fopen` on the card, `malloc` from the program's heap (the PSRAM
+the loader gives it). Call `cmm2->poll()` often (each frame): it is where the
+keys, the network and Ctrl+C are seen. `--sram FILE` puts a file's code in the
+SRAM, copied there for the run; frank-dev's SRAM is smaller than a PicoMite's,
+so keep that part and the stack modest.
+
+The loader (`src/app/app.c`) is frank-dev's own, written from `pmimg.h`; it
+checks the header and the CRC, moves the image by its relocations, copies the
+SRAM part, and runs the program in thread mode on the process stack with
+PSPLIM set, as the PicoMite does (some programs move the stack themselves).
+The services are frank-dev's parts: the files, the graphics modes in the
+PicoMite's pixel order, the keys, the mixer, the expansion header, the ESP
+module's sockets. A `.app` and a TinyCC program are different worlds: the
+first has its own C library and sees only the services; the second is linked
+to the firmware by name and sees `<fk.h>`.
+
 ## What a program has
 
 - **Memory**: `malloc` from PSRAM, several MB; a 64 KB stack in SRAM (gcc's

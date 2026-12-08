@@ -49,6 +49,29 @@ static void set(const char *sec, const char *k, const char *v) {
     else if (!strcasecmp(sec, "boot") && !strcasecmp(k, "stamp")) cfg.launch_stamp = strtoul(v, NULL, 16);
     else if (!strcasecmp(sec, "wifi") && !strcasecmp(k, "ssid")) snprintf(cfg.wifi_ssid, sizeof cfg.wifi_ssid, "%s", v);
     else if (!strcasecmp(sec, "wifi") && !strcasecmp(k, "password")) snprintf(cfg.wifi_pass, sizeof cfg.wifi_pass, "%s", v);
+    else if (!strcasecmp(sec, "time") && !strcasecmp(k, "zone")) cfg.tz_min = tz_parse(v);
+    else if (!strcasecmp(sec, "time") && !strcasecmp(k, "ntp")) cfg.ntp_boot = yes(v);
+}
+
+/* "+3", "-5:30", "+05:45", "UTC+2" as minutes east of UTC */
+int tz_parse(const char *v) {
+    if (!strncasecmp(v, "utc", 3) || !strncasecmp(v, "gmt", 3)) v += 3;
+    int sign = 1;
+    if (*v == '+') v++;
+    else if (*v == '-') sign = -1, v++;
+    int h = 0, m = 0;
+    while (*v >= '0' && *v <= '9') h = h * 10 + (*v++ - '0');
+    if (*v == ':' || *v == '.') {
+        v++;
+        while (*v >= '0' && *v <= '9') m = m * 10 + (*v++ - '0');
+    }
+    return clampi(sign * (h * 60 + m), -12 * 60, 14 * 60);
+}
+
+void tz_text(int tz, char *out) {
+    const int a = tz < 0 ? -tz : tz;
+    if (a % 60) snprintf(out, 12, "%c%d:%02d", tz < 0 ? '-' : '+', (a / 60) % 100, a % 60);
+    else snprintf(out, 12, "%c%d", tz < 0 ? '-' : '+', (a / 60) % 100);
 }
 
 static char *trim(char *s) {
@@ -110,7 +133,11 @@ bool config_save(void) {
              cfg.launch, cfg.launch_auto ? "yes" : "no");
     f_printf(&f, "size = %lu\nstamp = %lx           ; the file when it was written into the flash\n\n",
              cfg.launch_size, cfg.launch_stamp);
-    f_printf(&f, "[wifi]\nssid = %s\npassword = %s\n", cfg.wifi_ssid, cfg.wifi_pass);
+    f_printf(&f, "[wifi]\nssid = %s\npassword = %s\n\n", cfg.wifi_ssid, cfg.wifi_pass);
+    char tz[12];
+    tz_text(cfg.tz_min, tz);
+    f_printf(&f, "[time]\nzone = %s              ; hours (and minutes) east of UTC: +3, -5, +5:30\n", tz);
+    f_printf(&f, "ntp = %s              ; the clock set from the internet at boot\n", cfg.ntp_boot ? "yes" : "no");
     const bool ok = f_close(&f) == FR_OK;
     return ok;
 }

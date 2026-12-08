@@ -25,7 +25,7 @@ string(STRIP "${FW_VERSION}" FW_VERSION)
 
 include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
 add_executable(frank_dev ${FRANK_DEV_SOURCES})
-target_include_directories(frank_dev PRIVATE src src/cc third_party/lua)
+target_include_directories(frank_dev PRIVATE src src/cc third_party/lua third_party/picomite/loader third_party/media third_party/cjson third_party/regex)
 target_compile_definitions(frank_dev PRIVATE FW_NAME="frank-dev" FW_VERSION="${FW_VERSION}")
 target_link_libraries(frank_dev frank_video frank_audio frank_storage frank_input frank_rtc
     hardware_i2c hardware_pwm)
@@ -48,6 +48,10 @@ add_custom_command(OUTPUT ${CC_ROM_C}
     VERBATIM)
 target_sources(frank_dev PRIVATE ${CC_ROM_C})
 target_link_libraries(frank_dev frankdev_tcc)
+add_library(frankdev_libs STATIC ${FRANK_DEV_LIB_SOURCES})
+target_include_directories(frankdev_libs PRIVATE third_party/media third_party/cjson third_party/regex)
+target_compile_options(frankdev_libs PRIVATE -Os -w)
+target_link_libraries(frank_dev frankdev_libs)
 add_library(frankdev_lua STATIC ${FRANK_DEV_LUA_SOURCES})
 target_include_directories(frankdev_lua PRIVATE third_party/lua src)
 target_compile_options(frankdev_lua PRIVATE -O2 "$<$<COMPILE_LANGUAGE:C>:${FRANK_DEV_LUA_FLAGS}>")
@@ -56,6 +60,8 @@ target_link_libraries(frank_dev frankdev_lua)
 pico_set_printf_implementation(frank_dev compiler)
 # -Wall on our own sources only
 set_source_files_properties(${FRANK_DEV_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
+# the big single-header decoders in them (stb_image, dr_mp3...): small rather than fast
+set_source_files_properties(src/media/image.c src/media/music.c PROPERTIES COMPILE_OPTIONS "-Os;-Wall;-Wno-unused-parameter;-Wno-unused-function")
 frank_firmware(frank_dev NAME frank-dev)
 # a launcher: frank-dev in the top 2 MB of the flash, a UF2 run from the card
 # (frank/launch.h) written under it
@@ -68,13 +74,14 @@ frank_linker_script(frank_dev LAUNCHER_KB 2048)
 # (tools/mkplayer.py, src/player/player_blob.S); their own outputs go to
 # player/, out of the way of flash.sh's *.uf2.
 set(FRANK_PLAYER_BASE ${FRANK_DEV_SOURCES})
-list(FILTER FRANK_PLAYER_BASE EXCLUDE REGEX "^src/(main\\.c|cmdr/|ide/|lua/|player/(uf2|inflate)\\.c|sys/welcome\\.c|cc/gcc295\\.c|cc/fkas\\.c)")
+list(FILTER FRANK_PLAYER_BASE EXCLUDE REGEX "^src/(main\\.c|cmdr/|ide/|lua/|app/|media/|player/(uf2|inflate)\\.c|sys/welcome\\.c|cc/gcc295\\.c|cc/fkas\\.c)")
 set_source_files_properties(src/player/player.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
 function(frank_dev_player target name bin)
     add_executable(${target} ${FRANK_PLAYER_BASE} src/player/player.c ${ARGN})
-    target_include_directories(${target} PRIVATE src src/cc third_party/lua)
+    target_include_directories(${target} PRIVATE src src/cc third_party/lua third_party/cjson third_party/regex)
     target_compile_definitions(${target} PRIVATE FW_NAME="${name}" FW_VERSION="${FW_VERSION}" FRANK_PLAYER=1)
-    target_link_libraries(${target} frank_video frank_audio frank_storage frank_input frank_rtc hardware_i2c hardware_pwm)
+    target_link_libraries(${target} frank_video frank_audio frank_storage frank_input frank_rtc hardware_i2c hardware_pwm
+        frankdev_libs)
     pico_set_printf_implementation(${target} compiler)
     set_target_properties(${target} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/player

@@ -9,6 +9,7 @@
  * in the 16-bit mode. Drawing goes to the buffer being drawn on: the shown
  * one, or with fk_gfx_double() the hidden one until fk_gfx_flip().
  */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -223,6 +224,141 @@ static int fk_gfx_text(int x, int y, const char *s, int fg, int bg) {
     return n * 8;
 }
 
+
+/* ---- raster effects (PicoMite V8's FRAMEBUFFER WARPH, WARPV, AFFINE and
+ * SPAN, written here afresh): a source picture of the screen's own format
+ * (rows of `pitch` bytes) drawn onto the buffer being drawn on, each row,
+ * column or pixel from where its own numbers say. A source pixel equal to
+ * key is left out (-1: none). `wrap`: off the source's edge comes back from
+ * the other side; else it is left out. 8 and 16 bits fast; the others by
+ * pixels. ---- */
+
+static inline unsigned src_get(const uint8_t *src, int pitch, int bpp, int x, int y) {
+    const uint8_t *row = src + y * pitch;
+    switch (bpp) {
+        case 8: return row[x];
+        case 16: return ((const uint16_t *)row)[x];
+        case 4: return (x & 1) ? row[x >> 1] & 15 : row[x >> 1] >> 4;
+        case 2: return (row[x >> 2] >> (6 - 2 * (x & 3))) & 3;
+        default: return (row[x >> 3] >> (7 - (x & 7))) & 1;
+    }
+}
+
+static inline int wrapi(int v, int n) {
+    v %= n;
+    return v < 0 ? v + n : v;
+}
+
+/* every row y: the source's row sy[y] (NULL: y; -1: the row left as it is;
+ * the source may have more rows than the screen),
+ * moved across by dx[y] pixels (NULL: none), wrapping round: a road with
+ * curves and hills, parallax layers */
+static void fk_gfx_warp_h(const void *src, int pitch, const short *dx, const short *sy, int key) {
+    const vid_gfx_t *g = G();
+    if (!g || !src) return;
+    for (int y = 0; y < g->h; y++) {
+        const int r = sy ? sy[y] : y;       /* (the source may be taller than the screen) */
+        if (r < 0) continue;
+        const int d = dx ? wrapi(dx[y], g->w) : 0;
+        const uint8_t *s = (const uint8_t *)src + r * pitch;
+        uint8_t *row = g->fb + y * g->pitch;
+        if (g->psram) vid_gfx_pace();
+        if (g->bpp == 8 && key < 0) {                   /* two copies: the wrap */
+            memcpy(row, s + d, (size_t)(g->w - d));
+            if (d) memcpy(row + g->w - d, s, (size_t)d);
+            continue;
+        }
+        if (g->bpp == 16 && key < 0) {
+            memcpy(row, s + 2 * d, (size_t)(g->w - d) * 2);
+            if (d) memcpy(row + 2 * (g->w - d), s, (size_t)d * 2);
+            continue;
+        }
+        for (int x = 0; x < g->w; x++) {
+            int sx = x + d;
+            if (sx >= g->w) sx -= g->w;
+            const unsigned c = src_get(s, 0, g->bpp, sx, 0);
+            if ((int)c != key) put(g, x, y, c);
+        }
+    }
+}
+
+/* every column x moved down by dy[x] pixels, wrapping round: water, a flag */
+static void fk_gfx_warp_v(const void *src, int pitch, const short *dy, int key) {
+    const vid_gfx_t *g = G();
+    if (!g || !src || !dy) return;
+    for (int y = 0; y < g->h; y++) {
+        if (g->psram) vid_gfx_pace();
+        uint8_t *row = g->fb + y * g->pitch;
+        for (int x = 0; x < g->w; x++) {
+            const int sy = wrapi(y - dy[x], g->h);
+            const unsigned c = src_get((const uint8_t *)src, pitch, g->bpp, x, sy);
+            if ((int)c == key) continue;
+            if (g->bpp == 8) row[x] = (uint8_t)c;
+            else if (g->bpp == 16) ((uint16_t *)row)[x] = (uint16_t)c;
+            else put(g, x, y, c);
+        }
+    }
+}
+
+/* one row from (u, v) on by (du, dv) a pixel, 16.16 source coordinates */
+static void span_row(const vid_gfx_t *g, int y, int x0, int x1, const uint8_t *src, int sw, int sh, int pitch,
+                     int32_t u, int32_t v, int32_t du, int32_t dv, int key, int wrap) {
+    if (y < 0 || y >= g->h) return;
+    if (x0 < 0) u += du * -x0, v += dv * -x0, x0 = 0;
+    if (x1 > g->w) x1 = g->w;
+    uint8_t *row = g->fb + y * g->pitch;
+    const bool pow2 = wrap && !(sw & (sw - 1)) && !(sh & (sh - 1));
+    for (int x = x0; x < x1; x++, u += du, v += dv) {
+        int sx = u >> 16, sy = v >> 16;
+        if (pow2) sx &= sw - 1, sy &= sh - 1;
+        else if (wrap) sx = wrapi(sx, sw), sy = wrapi(sy, sh);
+        else if (sx < 0 || sy < 0 || sx >= sw || sy >= sh) continue;
+        const unsigned c = g->bpp == 8 ? src[sy * pitch + sx] : g->bpp == 16 ? ((const uint16_t *)(src + sy * pitch))[sx]
+                                                                               : src_get(src, pitch, g->bpp, sx, sy);
+        if ((int)c == key) continue;
+        if (g->bpp == 8) row[x] = (uint8_t)c;
+        else if (g->bpp == 16) ((uint16_t *)row)[x] = (uint16_t)c;
+        else put(g, x, y, c);
+    }
+}
+
+/* the source (sw x sh) turned and zoomed: screen (x, y) shows source
+ * (m[0] x + m[1] y + m[2], m[3] x + m[4] y + m[5]), 16.16 numbers */
+static void fk_gfx_affine(const void *src, int sw, int sh, int pitch, const int *m, int key, int wrap) {
+    const vid_gfx_t *g = G();
+    if (!g || !src || !m || sw <= 0 || sh <= 0) return;
+    for (int y = 0; y < g->h; y++) {
+        if (g->psram) vid_gfx_pace();
+        span_row(g, y, 0, g->w, src, sw, sh, pitch, m[1] * y + m[2], m[4] * y + m[5], m[0], m[3], key, wrap);
+    }
+}
+
+/* the matrix for a picture turned by deg degrees about its point (sx, sy),
+ * zoom per mille (1000: its size), that point at the screen's (cx, cy) */
+static void fk_gfx_rotozoom(const void *src, int sw, int sh, int pitch, int sx, int sy, int deg, int zoom, int cx, int cy,
+                            int key, int wrap) {
+    if (zoom <= 0) return;
+    const double a = deg * 3.14159265358979 / 180.0, z = 1000.0 / zoom;
+    const double c = cos(a) * z, s = sin(a) * z;
+    int m[6];
+    m[0] = (int)(c * 65536), m[1] = (int)(s * 65536);
+    m[3] = (int)(-s * 65536), m[4] = (int)(c * 65536);
+    m[2] = (int)((sx - c * cx - s * cy) * 65536), m[5] = (int)((sy + s * cx - c * cy) * 65536);
+    fk_gfx_affine(src, sw, sh, pitch, m, key, wrap);
+}
+
+/* n rows from y0, each drawn from its own 6 numbers in rows[]: x0, x1 (the
+ * screen's part of the row, x1 not drawn), then u, v, du, dv (16.16): a
+ * floor in perspective, a window of any shape */
+static void fk_gfx_span(const void *src, int sw, int sh, int pitch, int y0, int n, const int *rows, int key, int wrap) {
+    const vid_gfx_t *g = G();
+    if (!g || !src || !rows || sw <= 0 || sh <= 0) return;
+    for (int i = 0; i < n; i++, rows += 6) {
+        if (g->psram) vid_gfx_pace();
+        span_row(g, y0 + i, rows[0], rows[1], src, sw, sh, pitch, rows[2], rows[3], rows[4], rows[5], key, wrap);
+    }
+}
+
 static unsigned fk_gfx_palette_get(int i) { return vid_gfx_palette_get(i); }
 static void fk_gfx_pace(void) { vid_gfx_pace(); }
 
@@ -243,7 +379,8 @@ const struct { const char *name; void *addr; } gfx_exports[] = {
     X("fk_gfx_line", fk_gfx_line) X("fk_gfx_rect", fk_gfx_rect) X("fk_gfx_fill", fk_gfx_fill)
     X("fk_gfx_circle", fk_gfx_circle) X("fk_gfx_disc", fk_gfx_disc) X("fk_gfx_blit", fk_gfx_blit)
     X("fk_gfx_text", fk_gfx_text) X("fk_gfx_palette_get", fk_gfx_palette_get) X("fk_gfx_mode", fk_gfx_mode)
-    X("fk_gfx_pace", fk_gfx_pace)
+    X("fk_gfx_pace", fk_gfx_pace) X("fk_gfx_warp_h", fk_gfx_warp_h) X("fk_gfx_warp_v", fk_gfx_warp_v)
+    X("fk_gfx_affine", fk_gfx_affine) X("fk_gfx_rotozoom", fk_gfx_rotozoom) X("fk_gfx_span", fk_gfx_span)
 };
 #undef X
 const unsigned gfx_exports_n = sizeof gfx_exports / sizeof gfx_exports[0];

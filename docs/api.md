@@ -103,6 +103,7 @@ one-character string or a code point), `puts(x, y, s, attr)`,
 
 | Mode | Colours | Buffer |
 |---|---|---|
+| 320x240, 4 bits | 16, a palette | SRAM |
 | 320x240, 8 bits | 256, a palette | SRAM |
 | 320x240, 16 bits | BGR555 (5 bits each of red, green, blue from bit 0), no palette | PSRAM |
 | 640x480, 1, 2, 4, 8 bits | 2, 4, 16, 256 | SRAM for 1 bit, PSRAM above |
@@ -165,6 +166,56 @@ Lua (`fk.gfx`): `open(w, h, bpp)` (a boolean; `bpp` defaults to 8),
 `text(x, y, s, fg, bg)`, `blit(x, y, w, h, s, pitch, key)` (the picture as a
 string of colour bytes), `pace()`.
 
+### Raster effects
+
+PicoMite V8's `FRAMEBUFFER WARPH`, `WARPV`, `AFFINE` and `SPAN`, written
+afresh: a source picture in the screen's own format (rows of `pitch` bytes)
+drawn onto the buffer being drawn on, each row, column or pixel from where its
+own numbers say. A source pixel equal to `key` is left out (-1: none); `wrap`
+brings what falls off the source's edge back from the other side. 8 and 16
+bits are the fast ones.
+
+```c
+/* every screen row y from source row sy[y] (NULL: y; -1: left as it is; the
+ * source may be taller than the screen), moved across by dx[y], wrapping:
+ * a road with curves and hills, parallax */
+void fk_gfx_warp_h(const void *src, int pitch, const short *dx, const short *sy, int key);
+/* every column x moved down by dy[x], wrapping: water, a flag */
+void fk_gfx_warp_v(const void *src, int pitch, const short *dy, int key);
+/* screen (x, y) shows source (m[0]x + m[1]y + m[2], m[3]x + m[4]y + m[5]), 16.16 */
+void fk_gfx_affine(const void *src, int sw, int sh, int pitch, const int m[6], int key, int wrap);
+/* turned deg degrees about its (sx, sy), zoomed per mille, that point at (cx, cy) */
+void fk_gfx_rotozoom(const void *src, int sw, int sh, int pitch, int sx, int sy, int deg, int zoom,
+                     int cx, int cy, int key, int wrap);
+/* n rows from y0, each from 6 ints: x0, x1, u, v, du, dv (16.16): a floor in
+ * perspective, a window of any shape */
+void fk_gfx_span(const void *src, int sw, int sh, int pitch, int y0, int n, const int *rows, int key, int wrap);
+```
+
+`examples/demos/road.c` (a racing road), `mode7.c` (a turning floor) and
+`rotozoom.c` (turned, zoomed, rippled) use them. Lua: `fk.gfx.warp_h(src,
+pitch, dx [, sy [, key]])`, `warp_v(src, pitch, dy [, key])`,
+`rotozoom(src, sw, sh, pitch, sx, sy, deg, zoom, cx, cy [, key [, wrap]])`,
+the source a string, the offsets tables.
+
+## Pictures
+
+PNG, JPEG (progressive too), BMP, GIF (its first frame) and TGA, decoded into
+PSRAM (stb_image); a JPEG too big for that is decoded at an eighth of its size
+as it goes (picojpeg), then made to fit.
+
+```c
+/* RGB888 made to fit max_w x max_h (0: as it is), in your heap (free() it) */
+unsigned char *fk_image_load(const char *path, int max_w, int max_h, int *w, int *h);
+/* onto the graphics screen at (x, y), fitted to max_w x max_h (0: the screen):
+ * the 16-bit mode as it is, the others in the palette's nearest colours */
+int fk_image_draw(const char *path, int x, int y, int max_w, int max_h);   /* 0 or -1 */
+```
+
+Lua (`fk.image`): `draw(path [, x, y, w, h])`, `load(path [, w, h])` (w, h
+and the RGB bytes as a string). The commander shows pictures full screen (F3
+or Enter; PgUp/PgDn the folder's others).
+
 ## Sound
 
 16-bit stereo frames (left first) at any rate, resampled to 44.1 kHz and
@@ -186,6 +237,60 @@ Lua (`fk.audio`): `open(rate)`, `write(s)` (frames as a string of
 `string.pack("<hh", l, r)`; the frames written), `free()`, `close()`,
 `volume(v)`, `beep(hz, ms)` (also `fk.beep`).
 
+### Music and sound effects
+
+A sound file plays in the background (PicoMite V8's `PLAY MP3`): MP3, FLAC,
+WAV or MOD, decoded a little at a time whenever the program calls the
+firmware, and mixed with the stream above and the effects below. Up to eight
+effects play at once over everything else, each with a volume, a pan, a speed
+and a loop that can change while it plays (`PLAY MODSAMPLE` with `LOOP`,
+`CHANGE` and `STOP`). A stop fades out over 5 ms rather than clicking. Music
+and effects end with the program.
+
+```c
+typedef struct { int state; unsigned pos_ms, len_ms; } fk_music_t;  /* state: 0 none, 1 playing, 2 paused, 3 ended */
+int fk_music_play(const char *path);    /* 0, or -1 */
+void fk_music_stop(void);
+void fk_music_pause(int on);
+void fk_music_seek(int seconds);        /* from where it is */
+void fk_music_volume(unsigned v);       /* 0..100 */
+int fk_music_info(fk_music_t *m);
+
+int fk_sound_load(const char *wav);     /* a WAV of any rate: its number, or -1 */
+void fk_sound_free(int sound);
+int fk_sound_play(int sound, int vol, int pan, unsigned speed, int loop);   /* the voice 0..7, or -1 */
+void fk_sound_change(int voice, int vol, int pan, unsigned speed);         /* -1, -1000, 0: kept */
+void fk_sound_stop(int voice);          /* -1: all */
+int fk_sound_playing(int voice);
+```
+
+`vol` 0..100, `pan` -100 (left) .. 100, `speed` per mille of the recorded
+one (1000 or 0: as it is). `examples/music.c` plays a song with effects over
+it. Lua: `fk.music.play(path)`, `stop()`, `pause([on])`, `seek(s)`,
+`volume(v)`, `info()` (the state as a word, then the position and the length
+in ms); `fk.sound.load(path)`, `free(n)`, `play(n [, vol, pan, speed, loop])`,
+`change(voice [, vol, pan, speed])`, `stop([voice])`, `playing(voice)`.
+
+## Threads
+
+PicoMite V8's `THREAD START`, for C: a function runs alongside `main()` on a
+stack of its own. They take turns where the program waits (`fk_yield`,
+`fk_sleep_ms`, `fk_gfx_vsync`, `fk_key_wait` give way at once; `fk_key_get`
+after 10 ms) and at `fk_thread_yield()`, never inside a library call, so the
+firmware is never entered twice and threads need no locks between those
+points. They end with the program.
+
+```c
+int fk_thread_start(void (*fn)(void *), void *arg, unsigned stack);   /* the thread 1..7, or -1 */
+void fk_thread_yield(void);
+int fk_thread_alive(int thread);
+void fk_thread_join(int thread);
+void fk_thread_exit(void);              /* this one ends (main's: the program) */
+int fk_thread_self(void);               /* 0: main */
+```
+
+`examples/threads.c`: three counters at their own pace. (Lua has coroutines.)
+
 ## The clock
 
 The board's DS3231, local time.
@@ -195,6 +300,10 @@ typedef struct { int year, mon, day, hour, min, sec; } fk_time_t;   /* 2026, 1..
 int fk_rtc_get(fk_time_t *t);      /* 0, or -1 when the clock has no valid time */
 int fk_rtc_set(const fk_time_t *t);
 ```
+
+`int fk_time_sync(void)` sets it from the internet (SNTP, `pool.ntp.org`) in
+the settings' time zone (`[time] zone`, the shell's `tz`): 0, or -1; Lua
+`fk.time_sync()`.
 
 `time()` and `clock()` of the C library use it too. Lua (`fk.rtc`): `get()`
 returns `{year, month, day, hour, min, sec}` or `nil`; `set(t)` takes the same
@@ -318,7 +427,12 @@ the same for `tools/fkcc` on a PC.
 | `<setjmp.h>` | `setjmp`, `longjmp` |
 | `<time.h>` | `time` (the RTC), `clock` |
 | `<unistd.h>`, `<sys/stat.h>`, `<dirent.h>` | `sleep`, `usleep`, `access`, `unlink`, `rmdir`, `stat`, `mkdir`, `opendir`, `readdir`, `closedir` |
+| `<cJSON.h>` | Dave Gamble's cJSON, all of it: `cJSON_Parse`, `cJSON_Print`, `cJSON_GetObjectItem`, `cJSON_Create*`, `cJSON_Add*`, `cJSON_Delete`... (its memory on the program's heap) |
+| `<re.h>` | tiny-regex-c: `re_compile`, `re_matchp`, `re_match` (`. ^ $ * + ? [] [^] \s \S \w \W \d \D`; no groups; `?` takes the least) |
 | also | `<ctype.h>`, `<stdint.h>`, `<inttypes.h>`, `<stdbool.h>`, `<stdarg.h>`, `<stddef.h>`, `<limits.h>`, `<float.h>`, `<errno.h>`, `<assert.h>`, `<fcntl.h>` |
+
+Lua has the JSON part as `fk.json.decode(text)` (a table) and
+`fk.json.encode(value [, pretty])`. `examples/json.c` uses both libraries.
 
 Paths are on the card, `/` its root, relative ones from the directory the
 program was started in; up to eight files open at a time. `malloc` takes

@@ -94,16 +94,21 @@ static volatile uint32_t rc_miss;
 static uint16_t exp1[256][8] __attribute__((aligned(4)));
 static uint16_t exp2[256][4] __attribute__((aligned(4)));
 static uint32_t exp4[256];
+/* the PicoMite's layouts (vid_gfx_layout): the leftmost pixel in a byte's low
+ * bits; 16 bits as RGB555, red in the high bits */
+static bool lsb_first, rgb555;
 
 static void build_expand(int from, int to) {
     if (gfx.bpp == 1 && from <= 1)
         for (int b = 0; b < 256; b++)
-            for (int k = 0; k < 8; k++) exp1[b][k] = gpal[(b >> (7 - k)) & 1];
+            for (int k = 0; k < 8; k++) exp1[b][k] = gpal[(b >> (lsb_first ? k : 7 - k)) & 1];
     if (gfx.bpp == 2 && from <= 3)
         for (int b = 0; b < 256; b++)
-            for (int k = 0; k < 4; k++) exp2[b][k] = gpal[(b >> (6 - 2 * k)) & 3];
+            for (int k = 0; k < 4; k++) exp2[b][k] = gpal[(b >> (lsb_first ? 2 * k : 6 - 2 * k)) & 3];
     if (gfx.bpp == 4 && from <= 15)
-        for (int b = 0; b < 256; b++) exp4[b] = gpal[b >> 4] | (uint32_t)gpal[b & 15] << 16;
+        for (int b = 0; b < 256; b++)
+            exp4[b] = lsb_first ? gpal[b & 15] | (uint32_t)gpal[b >> 4] << 16
+                                : gpal[b >> 4] | (uint32_t)gpal[b & 15] << 16;
     (void)to;
 }
 
@@ -144,7 +149,13 @@ static void __not_in_flash_func(on_line_gfx)(uint32_t y, psxv_line_t *line) {
     } else if (bpp == 16) {
         const uint32_t *s = (const uint32_t *)src;
         uint32_t *d = (uint32_t *)dst;
-        for (int i = 0; i < w / 2; i++) d[i] = s[i];
+        if (rgb555)                       /* red and blue change places, two pixels at a time */
+            for (int i = 0; i < w / 2; i++) {
+                const uint32_t p = s[i];
+                d[i] = (p & 0x03E003E0u) | (p >> 10 & 0x001F001Fu) | (p & 0x001F001Fu) << 10;
+            }
+        else
+            for (int i = 0; i < w / 2; i++) d[i] = s[i];
     } else if (bpp == 4) {
         uint32_t *d = (uint32_t *)dst;
         for (int i = 0; i < w / 2; i++) d[i] = exp4[src[i]];
@@ -381,7 +392,7 @@ static uint8_t *gfx_alloc(size_t n, bool *psram) {
 }
 
 static bool mode_ok(int w, int h, int bpp) {
-    if (w == 320 && h == 240) return bpp == 8 || bpp == 16;
+    if (w == 320 && h == 240) return bpp == 4 || bpp == 8 || bpp == 16;
     if (w == 640 && h == 480) return bpp == 1 || bpp == 2 || bpp == 4 || bpp == 8;
     /* not 8 bits: 480 KB in PSRAM, read at 35 MB/s, is more than the bus gives the scan-out */
     if (w == 800 && h == 600) return bpp == 1 || bpp == 2 || bpp == 4;
@@ -434,7 +445,13 @@ void vid_gfx_close(void) {
     for (int i = 0; i < 2; i++)
         if (gfx_bufs[i]) free(gfx_bufs[i]), gfx_bufs[i] = NULL;
     memset(&gfx, 0, sizeof gfx);
+    lsb_first = rgb555 = false;
     if (res_before_gfx != cur_res) apply_res(res_before_gfx);
+}
+
+void vid_gfx_layout(bool lsb_first_, bool rgb555_) {
+    lsb_first = lsb_first_, rgb555 = rgb555_;
+    build_expand(0, 255);
 }
 
 void vid_gfx_end(void) { vid_gfx_close(); }

@@ -28,7 +28,11 @@ typedef struct {
 } sym_t;
 
 /* the tables of the API's parts, each in its own file (X("name", function)) */
-#define TABLES(T) T(prog) T(audio) T(gfx) T(dev) T(net) T(tape) T(gcc295)
+#ifdef FRANK_PLAYER                 /* (the players carry no decoders: src/media) */
+#define TABLES(T) T(prog) T(audio) T(gfx) T(dev) T(net) T(tape) T(gcc295) T(thread) T(lib)
+#else
+#define TABLES(T) T(prog) T(audio) T(gfx) T(dev) T(net) T(tape) T(gcc295) T(thread) T(media) T(image) T(lib)
+#endif
 #define T(m) extern const sym_t m##_exports[]; extern const unsigned m##_exports_n;
 TABLES(T)
 #undef T

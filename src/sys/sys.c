@@ -6,10 +6,13 @@
  */
 #include "sys.h"
 
+#include <stdio.h>
+
 #include "frank/platform.h"
 #include "pico/stdlib.h"
 #include "sys/clock.h"
 #include "net/net.h"
+void music_service(void);   /* media/music.c: the background music's decoder */
 #include "sys/settings.h"
 #include "video/vid.h"
 
@@ -33,6 +36,16 @@ void sys_poll(void) {
     kbd_poll();
     clock_tick();
     net_poll();
+#ifndef FRANK_PLAYER
+    music_service();
+#endif
+    /* the boot's clock from the internet, outside the network's own calls */
+    static bool in_ntp;
+    if (!in_ntp && net_ntp_due()) {
+        in_ntp = true;
+        printf("ntp: %s\n", net_time_sync() ? net_error() : "the clock is set");
+        in_ntp = false;
+    }
     if (want_res >= 0) {
         vid_set_res((vid_res_t)want_res);
         const int r = want_res == VID_800x600 ? 800 : 640;

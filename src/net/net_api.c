@@ -97,11 +97,14 @@ static int fk_http_get(const char *url, void *buf, int cap, int *status) {
 }
 
 #define X(n, f) {n, (void *)(f)},
+/* the clock from the internet in the settings' time zone: 0 or -1 */
+static int fk_time_sync(void) { return net_time_sync(); }
+
 const struct { const char *name; void *addr; } net_exports[] = {
     X("fk_net_status", fk_net_status) X("fk_wifi_scan", fk_wifi_scan) X("fk_wifi_join", fk_wifi_join)
     X("fk_wifi_quit", fk_wifi_quit) X("fk_dns", fk_dns) X("fk_sock_open", fk_sock_open)
     X("fk_sock_send", fk_sock_send) X("fk_sock_recv", fk_sock_recv) X("fk_sock_close", fk_sock_close)
-    X("fk_net_error", fk_net_error) X("fk_http_get", fk_http_get)
+    X("fk_net_error", fk_net_error) X("fk_http_get", fk_http_get) X("fk_time_sync", fk_time_sync)
 };
 #undef X
 const unsigned net_exports_n = sizeof net_exports / sizeof net_exports[0];

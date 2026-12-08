@@ -86,8 +86,8 @@ uint32_t vid_color(int i);
 /* The hardware cursor: an underline that blinks (rows 14-15 of the cell). */
 void vid_cursor(int col, int row, bool visible);
 
-/* The graphics modes: 320x240 at 8 bits a pixel (a 256-colour palette) or
- * 16 (BGR555, no palette), each pixel 2x2 at 640x480; 640x480 at 1, 2, 4 or
+/* The graphics modes: 320x240 at 4 bits a pixel (16 colours), 8 (a 256-colour
+ * palette) or 16 (BGR555, no palette), each pixel 2x2 at 640x480; 640x480 at 1, 2, 4 or
  * 8 bits and 800x600 at 1, 2 or 4, through the palette's first 2, 4, 16 or
  * 256 colours.
  * Rows of pitch bytes; in a byte the leftmost pixel is in the high bits. The
@@ -118,6 +118,10 @@ uint32_t vid_gfx_palette_get(int i);
 uint32_t vid_gfx_misses(void);
 /* before writing a row of a PSRAM buffer: lets the scan-out keep up (at most 400 us) */
 void vid_gfx_pace(void);
+/* The PicoMite's layouts for the open mode (its loadable programs, app/):
+ * lsb_first, the leftmost pixel in a byte's low bits (1, 2, 4 bits); rgb555,
+ * 16 bits as RGB555 with red in the high bits. Both go with the mode. */
+void vid_gfx_layout(bool lsb_first, bool rgb555);
 /* the old names: 320x240x8 */
 uint8_t *vid_gfx_begin(void);
 void vid_gfx_end(void);

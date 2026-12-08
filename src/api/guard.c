@@ -26,6 +26,7 @@
 #include "hardware/timer.h"
 #endif
 #include "kbd/kbd.h"
+#include "net/net.h"
 #include "prog.h"
 #include "term/term.h"
 #include "video/vid.h"
@@ -39,7 +40,7 @@ static struct {
 static volatile int n_ranges;
 static int alarm_num = -1;
 static volatile bool active;
-volatile uint32_t guard_breaks, guard_ticks;
+volatile uint32_t guard_breaks, guard_ticks, guard_feeds;
 
 void guard_add_code(const void *p, unsigned long n) {
     if (n_ranges < MAX_RANGES) {
@@ -71,12 +72,14 @@ void __not_in_flash_func(guard_isr_c)(uint32_t *frame) {
     timer_hw->alarm[alarm_num] = timer_hw->timerawl + PERIOD_US;
     guard_ticks++;
     audio_drain();
+    if (active) net_pump_irq();
     if (!active || !in_program(frame[6])) return;
+    guard_feeds++;
     frank_watchdog_feed();
     vid_present();                    /* what a busy program printed */
     frank_console_poll(NULL, NULL);   /* ~BOOT~ and the bench's keys reach a busy program too */
     kbd_poll();
-    if (kbd_break()) {
+    if (kbd_break() && prog_break_note()) {
         guard_breaks++;
         /* return into prog_break, in Thumb state, out of any IT block */
         frame[6] = (uint32_t)(uintptr_t)prog_break & ~1u;
@@ -103,6 +106,8 @@ static void cmd_prog(const char *a) {
     extern unsigned cc_stack_used, cc_stack_peak;
     printf("prog: %s; stack: the last run %u bytes, the deepest %u\n", active ? "running" : "none",
            cc_stack_used, cc_stack_peak);
+    printf("prog: guard %lu ticks, %lu in the program's code\n", (unsigned long)guard_ticks,
+           (unsigned long)guard_feeds);
     printf("prog: loader reads %lu (%lu bytes) %lu us, reallocs %lu (%lu bytes) %lu us\n",
            (unsigned long)cc_stat_read_n, (unsigned long)cc_stat_read_bytes, (unsigned long)cc_stat_read_us,
            (unsigned long)cc_stat_realloc_n, (unsigned long)cc_stat_realloc_bytes, (unsigned long)cc_stat_realloc_us);

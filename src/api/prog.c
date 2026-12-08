@@ -14,6 +14,7 @@
 #include "dev.h"
 #include "net/net.h"
 #include "guard.h"
+#include "thread.h"
 #include <ctype.h>
 #include <setjmp.h>
 #include <stdarg.h>
@@ -137,7 +138,86 @@ void heap_release(heap_t *h) {
 static uint8_t u8buf[4];
 static int u8len, u8need;
 
+/* The VT100's escapes, as the PicoMite's console takes them (curl's bold, a
+ * program's colours and cursor): ESC [ n;n... and a letter. SGR's colours
+ * become the PC attribute's; cursor moves, J (2: clear) and K. */
+static int esc_state;               /* 0 none, 1 ESC seen, 2 in ESC [ */
+static int esc_par[8], esc_n;
+
+static void sgr(void) {
+    static const uint8_t pc[8] = {0, 4, 2, 6, 1, 5, 3, 7};   /* ANSI's order to the PC's */
+    uint8_t a = term_get_attr();
+    if (!esc_n) esc_par[esc_n++] = 0;
+    for (int i = 0; i < esc_n; i++) {
+        const int p = esc_par[i];
+        if (p == 0) a = 0x07;
+        else if (p == 1) a |= 0x08;
+        else if (p == 22) a &= ~0x08;
+        else if (p == 7) a = (uint8_t)((a & 0x0F) << 4 | a >> 4);
+        else if (p >= 30 && p <= 37) a = (uint8_t)((a & 0xF8) | pc[p - 30]);
+        else if (p == 39) a = (uint8_t)((a & 0xF8) | 7);
+        else if (p >= 40 && p <= 47) a = (uint8_t)((a & 0x0F) | pc[p - 40] << 4);
+        else if (p == 49) a &= 0x0F;
+        else if (p >= 90 && p <= 97) a = (uint8_t)((a & 0xF0) | 8 | pc[p - 90]);
+        else if (p >= 100 && p <= 107) a = (uint8_t)((a & 0x0F) | (8 | pc[p - 100]) << 4);
+    }
+    term_attr(a);
+}
+
+static void csi(uint8_t f) {
+    int x, y, w, h;
+    term_where(&x, &y);
+    term_size(&w, &h);
+    const int n = esc_n && esc_par[0] ? esc_par[0] : 1;
+    switch (f) {
+        case 'm': sgr(); break;
+        case 'H': case 'f': term_goto((esc_n > 1 && esc_par[1] ? esc_par[1] : 1) - 1, n - 1); break;
+        case 'A': term_goto(x, y - n); break;
+        case 'B': term_goto(x, y + n); break;
+        case 'C': term_goto(x + n, y); break;
+        case 'D': term_goto(x - n, y); break;
+        case 'G': term_goto(n - 1, y); break;
+        case 'K': term_erase_line(esc_n ? esc_par[0] : 0); break;
+        case 'J':
+            if (esc_n && esc_par[0] == 2) term_clear();
+            else if (!esc_n || esc_par[0] == 0) {    /* to the end of the screen */
+                term_erase_line(0);
+                for (int r = y + 1; r < h; r++) term_goto(0, r), term_erase_line(2);
+                term_goto(x, y);
+            }
+            break;
+        default: break;
+    }
+}
+
+/* true if c was part of an escape */
+static bool con_esc(uint8_t c) {
+    if (esc_state == 0) {
+        if (c != 0x1B) return false;
+        esc_state = 1;
+        return true;
+    }
+    if (esc_state == 1) {
+        if (c == '[') esc_state = 2, esc_n = 0, esc_par[0] = 0;
+        else esc_state = 0;          /* ESC and one more: not kept */
+        return true;
+    }
+    if (c >= '0' && c <= '9') {
+        if (!esc_n) esc_n = 1, esc_par[0] = 0;
+        if (esc_n <= 8) esc_par[esc_n - 1] = esc_par[esc_n - 1] * 10 + (c - '0');
+    } else if (c == ';') {
+        if (!esc_n) esc_n = 1, esc_par[0] = 0;
+        if (esc_n < 8) esc_par[esc_n++] = 0;
+    } else if (c == '?') {
+    } else {
+        esc_state = 0;
+        if (c >= 0x40 && c <= 0x7E) csi(c);
+    }
+    return true;
+}
+
 static void con_byte(uint8_t c) {
+    if (con_esc(c)) return;
     if (u8need) {
         if ((c & 0xC0) == 0x80) {
             u8buf[u8len++] = c;
@@ -170,13 +250,41 @@ static int exit_code;
 static uint32_t last_service;
 
 bool prog_running(void) { return running; }
+static void (*at_end)(void);
+void prog_at_end(void (*fn)(void)) { at_end = fn; }
 static char prog_name[FSX_PATH];
 const char *prog_current(void) { return running && prog_name[0] ? prog_name : NULL; }
 
 void prog_exit(int code) {
     if (!running) for (;;) tight_loop_contents();   /* never: the compiler's exit is tcc_pm_exit */
     exit_code = code;
+    prog_main_stack();
+#ifndef FRANK_HOST
+    /* from a thread's stack (thread.c), which may lie above the run's: no
+     * limit until the run's caller puts its own back */
+    __asm volatile("movs r0, #0\nmsr msplim, r0\n" ::: "r0");
+#endif
     longjmp(prog_jmp, 1);
+}
+
+
+static bool soft_break;
+static volatile bool break_pending;
+static volatile uint32_t break_since;
+
+void prog_soft_break(bool on) { soft_break = on, break_pending = false; }
+bool prog_break_pending(void) { return break_pending; }
+bool prog_break_take(void) {
+    const bool b = break_pending;
+    break_pending = false;
+    return b;
+}
+bool prog_break_note(void) {
+    if (!soft_break) return true;
+    const uint32_t t = time_us_32();
+    if (break_pending && t - break_since > 2000000u) return true;
+    if (!break_pending) break_pending = true, break_since = t;
+    return false;
 }
 
 void prog_service(void) {
@@ -185,7 +293,7 @@ void prog_service(void) {
     last_service = t;
     sys_poll();
     kbd_hotkey_run();               /* Win+F12: Setup, over whatever the program shows */
-    if (running && kbd_break()) {
+    if (running && kbd_break() && prog_break_note()) {
         term_puts("\n^C\n");
         prog_exit(-1);
     }
@@ -234,17 +342,32 @@ int prog_call_main(int (*prog_main)(int, char **), int argc, char **argv) {
     }
     guard_stop();
     running = false;
+    prog_soft_break(false);
+    if (at_end) {
+        void (*fn)(void) = at_end;
+        at_end = NULL;
+        fn();
+    }
     vid_gfx_end();               /* a program that left the screen in graphics */
     audio_prog_end();
+#ifndef FRANK_PLAYER
+    {
+        extern void music_prog_end(void), sound_prog_end(void);
+        music_prog_end();
+        sound_prog_end();
+    }
+#endif
     dev_prog_end();
     tape_prog_end();
     net_prog_end();
+    thread_prog_end();
     close_all();
     close_dirs();
     heap_release(&prog_heap);
     term_attr(0x07);
     term_show_cursor(true);
     if (u8need) term_putc(UTF8_BAD), u8need = 0;
+    esc_state = 0;
     return exit_code;
 }
 
@@ -624,14 +747,18 @@ static unsigned long p_clock(void) { return to_ms_since_boot(get_absolute_time()
 
 /* ---- the fk API (the first part: text, keys, time) ---- */
 
-static void fk_yield(void) { prog_service(); }
+static void fk_yield(void) {
+    prog_service();
+    thread_yield();
+}
 static int fk_break_requested(void) { return kbd_break(); }
 static unsigned long long fk_time_us(void) { return time_us_64(); }
 static void fk_sleep_ms(unsigned ms) {
     const uint64_t end = time_us_64() + (uint64_t)ms * 1000;
     while (time_us_64() < end) {
         prog_service();
-        busy_wait_us_32(500);
+        thread_yield();             /* a thread that sleeps gives way at once */
+        if (time_us_64() < end) busy_wait_us_32(200);
     }
 }
 typedef struct {
@@ -640,6 +767,7 @@ typedef struct {
 } fk_key_t;
 static int fk_key_get(fk_key_t *k) {
     prog_service();
+    thread_tick();                  /* (a loop that polls the keys takes turns too) */
     kbd_key_t e;
     if (!kbd_get(&e)) return 0;
     if (k) k->code = e.code, k->mods = e.mods, k->hid = e.hid;
@@ -649,7 +777,8 @@ static void fk_key_wait(fk_key_t *k) {
     kbd_key_t e;
     for (;;) {
         prog_service();
-        if (sys_key(&e, 100)) break;
+        thread_yield();
+        if (sys_key(&e, 10)) break;
     }
     if (k) k->code = e.code, k->mods = e.mods, k->hid = e.hid;
 }
@@ -687,7 +816,7 @@ static int fk_key_event(fk_keyev_t *e) {
 static void fk_gfx_palette(int i, unsigned rgb) { vid_gfx_palette(i, rgb); }
 static void fk_gfx_vsync(void) {
     const uint32_t f = vid_frame();
-    while (vid_frame() == f) prog_service();
+    while (vid_frame() == f) prog_service(), thread_yield();
 }
 static unsigned fk_frame_count(void) { return vid_frame(); }
 

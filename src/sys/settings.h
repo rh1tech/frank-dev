@@ -27,9 +27,13 @@ typedef struct {
     unsigned long launch_size, launch_stamp;   /* the file then: its size, FAT date << 16 | time */
     char wifi_ssid[33];
     char wifi_pass[65];
+    int tz_min;             /* the time zone: minutes east of UTC (+180 for UTC+3) */
+    bool ntp_boot;          /* the clock set from the internet once the Wi-Fi joins at boot */
 } config_t;
 
 extern config_t cfg;
 
 void config_load(void);     /* defaults, then the file if there is one */
 bool config_save(void);
+int tz_parse(const char *v);         /* "+3", "-5:30" as minutes east of UTC */
+void tz_text(int tz, char *out);     /* and back: out of 12 bytes */

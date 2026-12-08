@@ -16,6 +16,8 @@
 #include "api/prog.h"
 #include "cc/cc.h"
 #include "cc/gcc295.h"
+#include "app/app.h"
+#include "media/media.h"
 #include "lua/lua_run.h"
 #include "net/net.h"
 #include "player/uf2.h"
@@ -69,18 +71,20 @@ static void c_help(int argc, char **argv, char *cwd) {
     (void)argc, (void)argv, (void)cwd;
     term_puts("cd [dir]          the directory              dir [path]        list files\n"
               "c:, d:            the drive (D: a USB stick) umount            unmount the USB stick\n"
-              "type file         show a text file           view file         the viewer\n"
+              "type file         show a text file           view file         the viewer (pictures, music too)\n"
               "copy src dst      copy files, directories    move src dst      move or rename\n"
               "del path...       delete (dirs with all)     md dir, rd dir    make, remove a directory\n"
               "cls               clear the screen           mem               memory\n"
               "date [Y-M-D]      the date                   time [h:m:s]      the time\n"
+              "tz [+3|-5:30]     the time zone              ntp [on|off]      the clock from the internet\n"
               "mode 640|800      the screen                 ver               the version\n"
-              "run file [args]   run a .c, .rsp, .lua, .elf tcc ...           the C compiler's command line\n"
+              "run file [args]   a .c .rsp .lua .elf .app   tcc ...           the C compiler's command line\n"
               "gcc [-O2] [-c] [-o x.elf] file...  gcc 2.95.3: .c, .s, .o into a program (run x.elf)\n"
               "uf2 file [-o x.uf2]  a .c, .rsp, .elf, .lua as a firmware of its own (run x.uf2)\n"
               "lua [file]        Lua: a script, or a prompt edit [file]       the IDE\n"
               "net [scan|join|off|dns|get]  the network (net join SSID PASSWORD, net get URL [file])\n"
               "font [vga|terminus]  the screen's font\n"
+              "play [file|pause|go|stop]  music in the background: MP3, FLAC, WAV, MOD\n"
               "restart, bootsel  restart the board\n");
 }
 
@@ -234,6 +238,32 @@ static void c_ver(int argc, char **argv, char *cwd) {
                 vid_rows(), vid_glyph_count());
 }
 
+/* "tz" the time zone, "tz +3" set (and kept in the settings) */
+static void c_tz(int argc, char **argv) {
+    char t[12];
+    if (argc > 1) {
+        cfg.tz_min = tz_parse(argv[1]);
+        config_save();
+    }
+    tz_text(cfg.tz_min, t);
+    term_printf("time zone UTC%s; the clock from the internet at boot: %s\n", t, cfg.ntp_boot ? "yes" : "no");
+}
+
+/* "ntp" the clock from the internet now, "ntp on|off" at every boot too */
+static void c_ntp(int argc, char **argv) {
+    if (argc > 1 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off"))) {
+        cfg.ntp_boot = !strcmp(argv[1], "on");
+        config_save();
+        return c_tz(1, argv);
+    }
+    if (net_time_sync()) return term_printf("ntp: %s\n", net_error());
+    frank_rtc_time_t t;
+    char z[12];
+    tz_text(cfg.tz_min, z);
+    if (clock_now(&t))
+        term_printf("%04d-%02d-%02d %02d:%02d:%02d (UTC%s)\n", t.year, t.mon, t.day, t.hour, t.min, t.sec, z);
+}
+
 static void c_date(int argc, char **argv, char *cwd, bool is_time) {
     (void)cwd;
     frank_rtc_time_t t;
@@ -259,11 +289,30 @@ static void c_mode(int argc, char **argv, char *cwd) {
     sys_request_res(atoi(argv[1]) == 800 ? VID_800x600 : VID_640x480);
 }
 
+/* "play x.mp3" in the background, "play" what plays, "play pause|go|stop" */
+static void c_play(int argc, char **argv, char *cwd) {
+    char st[FSX_PATH + 32];
+    if (argc < 2) {
+        music_status(st, sizeof st);
+        return term_printf("%s\n", st[0] ? st : "nothing plays (play FILE: MP3, FLAC, WAV, MOD)");
+    }
+    if (!strcmp(argv[1], "stop")) return music_stop();
+    if (!strcmp(argv[1], "pause")) return music_pause(true);
+    if (!strcmp(argv[1], "go")) return music_pause(false);
+    char p[FSX_PATH];
+    fsx_join(cwd, argv[1], p);
+    if (!music_is(p) || music_play(p)) return term_printf("%s: cannot be played\n", argv[1]);
+    music_status(st, sizeof st);
+    term_printf("%s\n", st);
+}
+
 static void c_view(int argc, char **argv, char *cwd) {
     if (argc < 2) return term_puts("view FILE\n");
     char p[FSX_PATH];
     fsx_join(cwd, argv[1], p);
-    cmdr_view(p);
+    if (image_is(p)) image_view(p);
+    else if (music_is(p)) music_view(p);
+    else cmdr_view(p);
 }
 
 /* after a program: what it returned and took, until a key (its output stays) */
@@ -288,6 +337,12 @@ static void c_run(int argc, char **argv, char *cwd) {
      * TinyCC does both, binding the program to the firmware by name */
     const char *d = strrchr(argv[1], '.');
     if (d && !strcasecmp(d, ".uf2")) return cmdr_launch_uf2(path);   /* a firmware: launched */
+    if (d && !strcasecmp(d, ".app")) {          /* a PicoMite program (app/app.h) */
+        argv[1] = path;
+        const uint32_t t0 = time_us_32();
+        const int r = app_run(cwd, argc - 1, argv + 1);
+        return after_run("exit", r, time_us_32() - t0);
+    }
     if (d && !strcasecmp(d, ".lua")) {          /* a Lua script */
         argv[1] = path;
         const uint32_t t0 = time_us_32();
@@ -303,7 +358,7 @@ static void c_run(int argc, char **argv, char *cwd) {
         return after_run("exit", r, time_us_32() - t0);
     }
     if (!d || (strcasecmp(d, ".c") && strcasecmp(d, ".elf") && strcasecmp(d, ".o")))
-        return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua), an object (.elf, .o) or a firmware (.uf2)\n", argv[1]);
+        return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua), an object (.elf, .o), a PicoMite program (.app) or a firmware (.uf2)\n", argv[1]);
     argv[1] = path;
     const uint32_t t0 = time_us_32();
     const int r = cc_run(cwd, argc - 1, argv + 1);
@@ -494,8 +549,11 @@ void sh_exec(const char *line, char *cwd) {
     else if (!strcmp(c, "ver")) c_ver(argc, argv, cwd);
     else if (!strcmp(c, "date")) c_date(argc, argv, cwd, false);
     else if (!strcmp(c, "time")) c_date(argc, argv, cwd, true);
+    else if (!strcmp(c, "tz")) c_tz(argc, argv);
+    else if (!strcmp(c, "ntp")) c_ntp(argc, argv);
     else if (!strcmp(c, "mode")) c_mode(argc, argv, cwd);
     else if (!strcmp(c, "view")) c_view(argc, argv, cwd);
+    else if (!strcmp(c, "play")) c_play(argc, argv, cwd);
     else if (!strcmp(c, "run")) c_run(argc, argv, cwd);
     else if (!strcmp(c, "tcc")) c_tcc(argc, argv, cwd);
     else if (!strcmp(c, "gcc")) c_gcc(argc, argv, cwd);
@@ -529,14 +587,15 @@ void sh_exec(const char *line, char *cwd) {
     else {
         /* a program by its name: name.c, name.elf in the directory */
         char p[FSX_PATH];
-        const char *ext[] = {"", ".elf", ".c", ".rsp", ".lua"};
-        for (unsigned i = 0; i < 5; i++) {
+        const char *ext[] = {"", ".elf", ".c", ".rsp", ".lua", ".app"};
+        for (unsigned i = 0; i < 6; i++) {
             char n[FSX_PATH];
             snprintf(n, sizeof n, "%s%s", argv[0], ext[i]);
             fsx_join(cwd, n, p);
             const char *d = strrchr(n, '.');
             if (d && fsx_exists(p) && !fsx_is_dir(p) &&
-                (!strcasecmp(d, ".elf") || !strcasecmp(d, ".c") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua"))) {
+                (!strcasecmp(d, ".elf") || !strcasecmp(d, ".c") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua") ||
+                 !strcasecmp(d, ".app"))) {
                 char *a[MAXARG + 1];
                 a[0] = "run";
                 a[1] = n;

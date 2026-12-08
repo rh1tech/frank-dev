@@ -9,10 +9,10 @@ stick (FAT32 or exFAT) on the USB host port is drive `D:` ([below](#drives)).
 | Key | |
 |---|---|
 | Tab | the other panel |
-| Enter | open a directory; run a `.c`, `.rsp`, `.lua` or `.elf` |
+| Enter | open a directory; run a `.c`, `.rsp`, `.lua`, `.elf` or a PicoMite `.app` ([below](#picomite-programs-app)); show a picture; play a sound file |
 | Ins, keypad + - * | select; select or unselect by a mask; invert |
 | F1 | help |
-| F3 | view a file (text or hex) |
+| F3 | view a file (text or hex), a picture (PNG, JPEG, BMP, GIF, TGA: full screen, PgUp/PgDn the folder's others, Esc back) or a sound file (MP3, FLAC, WAV, MOD: Space pauses, the arrows seek, + - the volume, Tab leaves it playing in the background, Esc stops) |
 | F4 | edit it in the IDE |
 | F5 | copy (files and directories, to the other panel) |
 | F6 | rename or move |
@@ -43,13 +43,14 @@ The command line takes these, as do scripts of the console:
 | `umount` (`eject`) | unmount the USB stick, so it can be pulled out |
 | `dir [path]` (`ls`) | list files |
 | `type file` (`cat`) | show a text file |
-| `view file` | the viewer |
+| `view file` | the viewer (pictures and sound files too) |
+| `play [file \| pause \| go \| stop]` | a sound file in the background (MP3, FLAC, WAV, MOD); `play` alone: what plays |
 | `copy src dst` (`cp`) | copy files and directories |
 | `move src dst` (`mv`, `ren`) | move or rename |
 | `del path...` (`rm`) | delete, directories with everything in them |
 | `md dir`, `rd dir` | make, remove a directory |
 | `edit [file]` | the IDE |
-| `run file [args]` | run a C source (compiled in memory by TinyCC), a project (`.rsp`), a Lua script or an object (`.elf`, `.o`) |
+| `run file [args]` | run a C source (compiled in memory by TinyCC), a project (`.rsp`), a Lua script, an object (`.elf`, `.o`) or a PicoMite program (`.app`) |
 | `tcc ...` | TinyCC's own command line (`tcc -c x.c`, `tcc -o x.elf a.c b.c`) |
 | `gcc ...` | gcc 2.95.3 ([programming.md](programming.md)) |
 | `uf2 file [-o x.uf2]` | a C source, a project, an object or a Lua script as a firmware of its own ([below](#a-program-as-a-firmware)) |
@@ -58,6 +59,8 @@ The command line takes these, as do scripts of the console:
 | `font [vga \| terminus]` | the screen's font |
 | `mode 640 \| 800` | the resolution |
 | `mem`, `ver`, `date [Y-M-D]`, `time [h:m:s]`, `cls`, `echo` | |
+| `tz [+3 \| -5:30]` | the time zone (kept in the settings) |
+| `ntp [on \| off]` | the clock from the internet now; `on`: at every boot too |
 | `restart`, `bootsel` | restart the board, or into its USB bootloader |
 
 `HELP` lists them on the board.
@@ -137,6 +140,39 @@ kept in the settings and joined at every boot. On the command line: `net`
 (the status), `net scan`, `net join SSID PASSWORD`, `net off`, `net dns HOST`,
 `net get URL [FILE]`. Programs get Wi-Fi, DNS, four sockets (TCP, TLS, UDP)
 and an HTTP GET ([api.md](api.md)).
+
+Once the module answers, the link goes from 115200 to 921600 baud
+(frank-netcard's `AT+BAUD`), about 90 KB/s: enough for a 128 kbit/s radio
+stream; after a warm restart the firmware finds the module at either speed.
+`ntp` sets the clock from `pool.ntp.org` in the time zone of `tz`.
+
+## PicoMite programs (`.app`)
+
+PicoMite V8 runs programs written in C from its PSRAM, `RUN "name.app"`, with
+the firmware's services through a table (`loader/pmimg.h`, MIT). frank-dev
+loads the same files and gives them the same services, so its programs run
+here as they are: Enter on one, or `run name.app [args]`.
+
+PicoMite's own programs come built with its releases: `PicoMite_Programs-<version>.zip`
+on [PicoMite's releases page](https://github.com/UKTailwind/PicoMite/releases)
+(MicroPython, the C64, ZX Spectrum, NES and BBC Micro emulators, CP/M, DOOM,
+Heretic, Hexen, ScummVM, zip, unzip, gzip, tar, SQLite, curl, an internet
+radio). Unzip it onto the card: each program goes in its folder with the files
+it wants beside it, as PicoMite's App User Guide says; A: and B: in that guide
+are the card here. Most leave with Ctrl+Alt+End (Ctrl+C is often a key of the
+machine they are), MicroPython with `import machine` and `machine.reset()`,
+the others with Ctrl+C or their own key.
+
+What a program sees: A:, B: and C: are the card, D: the USB stick; MODE 1
+(640x480, 2 colours), 2 (320x240, 16), 3 (640x480, 16), 4 (320x240, RGB555)
+and 5 (320x240, 256), in the PicoMite's pixel order; the keyboard as held
+keys or a USB report, the NES pad as a gamepad, the mouse; 16-bit stereo at
+44.1 kHz; the expansion header's pins, I2C and SPI; the network's TCP and UDP
+(no listening sockets: the module only dials out). It runs in thread mode on
+its own stack, as on the PicoMite, with Ctrl+C reported by its `poll()`; if it
+stops calling that, Ctrl+Break, then again after 2 s, ends it all the same.
+Not there: COM ports, analog inputs, USER modules. Writing one:
+[programming.md](programming.md#picomite-programs).
 
 ## Setup (Win+F12)
 
@@ -283,6 +319,10 @@ stamp = 0
 [wifi]
 ssid =
 password =
+
+[time]
+zone = +0               ; hours (and minutes) east of UTC: +3, -5, +5:30
+ntp = no                ; the clock set from the internet at boot
 ```
 
 ## Stopping a program

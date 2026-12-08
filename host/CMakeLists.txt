@@ -14,6 +14,8 @@ string(STRIP "${FW_VERSION}" FW_VERSION)
 
 include("${FD}/sources.cmake")
 list(TRANSFORM FRANK_DEV_SOURCES PREPEND "${FD}/")
+list(TRANSFORM FRANK_DEV_LIB_SOURCES PREPEND "${FD}/")
+set_source_files_properties(${FRANK_DEV_LIB_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 
 set(INCS
     "${CMAKE_CURRENT_LIST_DIR}/include"     # first: pico/stdlib.h additions
@@ -22,7 +24,8 @@ set(INCS
     "${SDK}/drivers/video/include" "${SDK}/drivers/video/hstx"
     "${SDK}/drivers/audio/include" "${SDK}/drivers/input/include" "${SDK}/drivers/rtc/include"
     "${SDK}/drivers/storage/include" "${SDK}/drivers/storage/fatfs"
-    "${FD}/src" "${FD}/src/cc" "${FD}/third_party/lua")
+    "${FD}/src" "${FD}/src/cc" "${FD}/third_party/lua"
+    "${FD}/third_party/picomite/loader" "${FD}/third_party/media" "${FD}/third_party/cjson" "${FD}/third_party/regex")
 
 # TinyCC as a cross compiler (Thumb-2 code, no -run on the desktop)
 add_library(frankdev_tcc_host STATIC "${FD}/third_party/tcc/tcc.c")
@@ -37,7 +40,7 @@ add_custom_command(OUTPUT "${CC_ROM_C}"
     DEPENDS ${CC_ROM_HEADERS} "${FD}/tools/mkrom.py" VERBATIM)
 
 add_executable(frank_dev_host
-    ${FRANK_DEV_SOURCES} "${CC_ROM_C}"
+    ${FRANK_DEV_SOURCES} ${FRANK_DEV_LIB_SOURCES} "${CC_ROM_C}"
     "${CMAKE_CURRENT_LIST_DIR}/host.c" "${CMAKE_CURRENT_LIST_DIR}/ff_strings.c"
     "${SDK}/host/ff_host.c" "${SDK}/host/host_dir.c"
     "${SDK}/platform/console.c" "${SDK}/drivers/rtc/rtc.c")

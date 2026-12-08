@@ -20,6 +20,14 @@ What it can do, from the card:
   script with its modules), launched from the commander or written with
   picotool
 - talk to the Internet through the ESP-01 (Wi-Fi, DNS, TCP, TLS, UDP, HTTP)
+- run PicoMite V8's loadable programs (`.app`) as they are: the ones in
+  PicoMite's releases (MicroPython, emulators, games, zip, SQLite, curl, an
+  internet radio) run from the card unchanged
+- show pictures (PNG, JPEG, BMP, GIF) and play music (MP3, FLAC, WAV, MOD) in
+  the commander, or in the background while you work
+- in programs: pictures, background music and sound effects with loops and
+  pans, raster effects (a road, a Mode 7 floor, rotozoom, ripples), threads,
+  JSON and regular expressions, the clock from the internet
 
 ![The commander](screenshots/commander.png)
 ![The IDE, with Tetris's source](screenshots/ide.png)
@@ -33,7 +41,7 @@ What it can do, from the card:
 
 | | |
 |---|---|
-| [docs/usage.md](docs/usage.md) | the commander, the shell, the IDE, projects, Lua, the network, the settings, the keys |
+| [docs/usage.md](docs/usage.md) | the commander, the shell, the IDE, projects, Lua, the network, PicoMite programs, the settings, the keys |
 | [docs/programming.md](docs/programming.md) | writing programs: TinyCC and gcc on the board, programs built on a PC, the C library, the limits |
 | [docs/api.md](docs/api.md) | `<fk.h>` in full, for C and for Lua |
 | [docs/console.md](docs/console.md) | the development console and the bench tools |
@@ -139,6 +147,21 @@ Compilers and languages
 - **Roberto Ierusalimschy, Waldemar Celes, Luiz Henrique de Figueiredo**
   (PUC-Rio): [Lua](https://www.lua.org) 5.4
 
+PicoMite
+- **Peter Mather** and **Geoff Graham**: [PicoMite](https://github.com/UKTailwind/PicoMite)
+  V8; its loadable programs' file format and services (`loader/pmimg.h`) and
+  their SDK (`tools/sdk`), MIT, in `third_party/picomite`. frank-dev's loader
+  and services, its raster effects, sound effects, threads and NTP are its own,
+  written after PicoMite V8's (MMBasic's own code is not used)
+
+Libraries
+- **Sean Barrett**: [stb_image](https://github.com/nothings/stb); **Rich
+  Geldreich**: [picojpeg](https://github.com/richgel999/picojpeg); **David
+  Reid**: [dr_mp3, dr_flac, dr_wav](https://github.com/mackron/dr_libs);
+  **Jean-François Del Nero**: [HxCMod](https://github.com/jfdelnero/HxCModPlayer);
+  **Dave Gamble**: [cJSON](https://github.com/DaveGamble/cJSON); **kokke**:
+  [tiny-regex-c](https://github.com/kokke/tiny-regex-c)
+
 Fonts
 - **Dimitar Zhekov**: [Terminus](https://terminus-font.sourceforge.net)
 - **Carrois Apostrophe and Mozilla**: Fira Mono
@@ -176,6 +199,9 @@ The examples
   changed: `third_party/gcc-2.95.3/PATCHES.md`. `tools/gcc295` (its port) is
   GPL-2.0-or-later too.
 - `third_party/lua`: Lua 5.4, **MIT**.
+- `third_party/picomite`: PicoMite's loader header and SDK, **MIT** (`third_party/picomite/LICENSE`).
+- `third_party/media`: stb_image, picojpeg, dr_mp3, dr_flac, dr_wav, HxCMod, **public domain**
+  (or MIT/MIT-0 where they offer both); `third_party/cjson`: **MIT**; `third_party/regex`: **public domain**.
 - `fonts/`: Terminus and Fira Mono, **SIL Open Font License 1.1** (`fonts/OFL-*.txt`).
 - `frank-sdk` (the submodule): MIT; its third-party code keeps its own licences.
 - The examples keep their sources' licences: DOOM GPL-2.0-or-later
