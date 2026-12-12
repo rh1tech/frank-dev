@@ -16,8 +16,9 @@ What it can do, from the card:
 - more languages from the card, listed in `/frankdev/lang/languages.ini` (one
   added without a new firmware): BBC BASIC, MicroPython, QuickJS (JavaScript),
   uLisp, Turbo Pascal (p2c and TinyCC; Borland's demos run), pForth, Wren,
-  Java (miniJVM; javac on a PC) and Thumb assembly, each with the board's API,
-  its prompt, and its errors in the IDE ([docs/languages.md](docs/languages.md))
+  Perl 5, Java (miniJVM; javac on a PC) and Thumb assembly, each with the
+  board's API, its prompt, and its errors in the IDE
+  ([docs/languages.md](docs/languages.md))
 - `gcc @doom.gcc`: build DOOM (89 files) or Prince of Persia on the board,
   with an optimising compiler, and play them
 - run programs built on a PC (`tools/fkcc`), at full speed
@@ -49,7 +50,7 @@ What it can do, from the card:
 | [docs/usage.md](docs/usage.md) | the commander, the shell, the IDE, projects, Lua, the network, PicoMite programs, the settings, the keys |
 | [docs/programming.md](docs/programming.md) | writing programs: TinyCC and gcc on the board, programs built on a PC, the C library, the limits |
 | [docs/api.md](docs/api.md) | `<fk.h>` in full, for C and for Lua |
-| [docs/languages.md](docs/languages.md) | the languages on the card: BBC BASIC, Python, JavaScript, Lisp, Pascal, Forth, Wren, Java, assembly; adding one |
+| [docs/languages.md](docs/languages.md) | the languages on the card: BBC BASIC, Python, JavaScript, Lisp, Pascal, Forth, Wren, Perl, Java, assembly; adding one |
 | [docs/console.md](docs/console.md) | the development console and the bench tools |
 | [examples/README.md](examples/README.md) | games (Tetris to DOOM), demos, Lua scripts, utilities |
 

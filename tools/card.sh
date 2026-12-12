@@ -39,7 +39,7 @@ fi
 if command -v arm-none-eabi-gcc >/dev/null; then
     tools/langs.sh >/dev/null 2>&1 && "$PY" tools/uploaddir.py build-lang/card/lang /frankdev/lang "$PORT" | tail -1
 fi
-for d in bbcbasic python js lisp pascal forth wren asm java; do
+for d in bbcbasic python js lisp pascal forth wren asm java perl; do
     "$PY" tools/uploaddir.py examples/$d /frankdev/$d "$PORT" | tail -1
 done
 T=$(mktemp -d)

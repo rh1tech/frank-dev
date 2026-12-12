@@ -30,7 +30,7 @@ tools/langs.sh >/dev/null
 rm -rf release/card
 mkdir -p release/card/frankdev
 cp -R build-lang/card/lang release/card/frankdev/
-for d in bbcbasic python js lisp pascal forth wren asm java; do cp -R examples/$d release/card/frankdev/; done
+for d in bbcbasic python js lisp pascal forth wren asm java perl; do cp -R examples/$d release/card/frankdev/; done
 echo "release/card/ (copy to the card's root)"
 # the licences of what the firmware is made of (THIRD-PARTY.md), beside the images
 L=release/licences; mkdir -p "$L"
@@ -55,6 +55,8 @@ cp third_party/p2c/COPYING "$L/p2c-GPL-2.0.txt"
 cp third_party/pforth/license.txt "$L/pForth-0BSD.txt"
 cp third_party/wren/LICENSE "$L/Wren-MIT.txt"
 cp third_party/minijvm/LICENSE "$L/miniJVM.txt"
+cp third_party/perl/Artistic "$L/Perl-Artistic.txt"
+cp third_party/perl/Copying "$L/Perl-GPL-1.0.txt"
 cp third_party/minijvm/java/LICENSE "$L/miniJVM-classes-GPL-2.0.txt"
 cp third_party/minijvm/java/CLASSPATH_EXCEPTION "$L/miniJVM-classes-Classpath-exception.txt"
 echo "$L/"

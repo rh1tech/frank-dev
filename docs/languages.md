@@ -14,6 +14,7 @@ language is added, updated or taken away without a new firmware.
 | `pascal` | Turbo Pascal 5.5 (p2c into C, TinyCC compiles it) | `.pas` `.pp` | `p2c.elf`, 540 KB | 30 ms |
 | `forth` | pForth (ANS Forth) | `.fth` `.fs` `.4th` | `pforth.elf`, 54 KB | 277 ms |
 | `wren` | Wren 0.4 (classes, fibers) | `.wren` | `wren.elf`, 153 KB | 845 ms |
+| `perl` | Perl 5.40 (miniperl: the language whole, the modules written in Perl) | `.pl` `.pm` | `perl.elf`, 3.1 MB, and `perl/lib` | 1144 ms |
 | `java` | Java 8 (miniJVM; javac on a PC) | `.java` `.class` `.jar` | `java.elf`, 398 KB, and `java/minijvm_rt.jar` | 208 ms |
 | `asm` | ARM Thumb assembly (fkas, the firmware's) | `.s` `.asm` | the firmware's `gcc` | — |
 
@@ -50,6 +51,7 @@ each binding from `fk.h` itself, so they follow the API as it grows.
 | Pascal | the units `Crt`, `Graph` (the BGI), `Dos` | `Line(0, 0, 639, 479)` |
 | Forth | any function by name: `FK-SYM`, `CALL0`..`CALL7` | `FK: fk_gfx_line LINE  0 0 319 239 15 LINE CALL5 DROP` |
 | Wren | `import "fk" for Gfx, Text, Fk` | `Gfx.line(0, 0, 319, 239, 15)` |
+| Perl | the package `FK`: `FK::Gfx::line`, `FK::Text::puts`, `FK::beep`... | `FK::Gfx::line(0, 0, 319, 239, 15)` |
 | Java | the package `fk`: `fk.Fk`, `fk.Gfx`, `fk.Text`... | `Gfx.line(0, 0, 319, 239, 15)` |
 | Assembly | `bl` to any function | `bl fk_gfx_line` |
 
@@ -153,6 +155,37 @@ Thumb-1 in "divided" syntax, as gcc 2.95 writes it: `mov`, `add`, `ldr rX,
 label` from a literal pool (no `=value`), `bl`, `push`/`pop`, the directives
 `.text .data .bss .align .global .thumb_func .word .short .byte .ascii .asciz
 .space .comm`. BBC BASIC and uLisp have Thumb-2 assemblers of their own.
+
+### Perl
+
+Perl 5.40 as miniperl: the language whole (regular expressions, references,
+closures, `local`, formats, `sprintf`, `pack`, `sort`, Unicode strings) with
+64-bit integers, and the modules written in Perl:
+- pragmas: `strict`, `warnings`, `constant`, `overload`, `parent`, `utf8`,
+  `feature`, `lib`;
+- `Carp`, `Exporter`, `Data::Dumper`, `JSON::PP`, `Getopt::Long`,
+  `Time::Local`, the `Text::` modules, `Term::ANSIColor`, `Math::BigInt`,
+  `Math::Complex`, `Benchmark`;
+- `List::Util` and `Scalar::Util`, written again in Perl, since theirs are
+  compiled.
+
+They are in `/frankdev/lang/perl/lib`; your own go in `/frankdev/lang/perl/site`
+or beside the script (`use lib`). Compiled modules (`POSIX`, `Socket`,
+`Storable`) are not there. Neither are processes: frank-dev runs one
+program at a time, so `fork`, `system`, pipes and backticks fail (`$?` is
+-1). Files, `%ENV`
+(for the run), `stat`, `opendir` and `$!{ENOENT}` work.
+
+The board's API is the package `FK`, there from the start; `use FK` adds the
+constants:
+- functions named as in [api.md](api.md): `FK::Gfx::line`, `FK::Text::puts`,
+  `FK::beep`, `FK::time_us`;
+- `FK::key()` as `(code, mods, hid)` or an empty list;
+- constants such as `FK::KEY_UP`.
+
+A `die` no `eval` catches, or a syntax error, goes to the IDE with its line.
+`perl` alone is a prompt: a line is run and its value printed. A start
+takes about 2 s, as the interpreter is 3 MB.
 
 ### Java
 

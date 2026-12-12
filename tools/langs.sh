@@ -6,7 +6,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
 cd "$(dirname "$0")/.."
-ALL="bbcbasic micropython quickjs ulisp pascal forth wren java"
+ALL="bbcbasic micropython quickjs ulisp pascal forth wren java perl"
 LANGS=${*:-$ALL}
 for l in $LANGS; do
     echo "== $l"
@@ -14,9 +14,9 @@ for l in $LANGS; do
 done
 C=build-lang/card/lang
 rm -rf "$C"
-mkdir -p "$C/out" "$C/pascal" "$C/forth" "$C/java"
+mkdir -p "$C/out" "$C/pascal" "$C/forth" "$C/java" "$C/perl/site"
 cp lang/languages.ini "$C/"
-for e in bbcbasic micropython quickjs ulisp p2c pforth wren java; do
+for e in bbcbasic micropython quickjs ulisp p2c pforth wren java perl; do
     [ -f build-lang/$e.elf ] && cp build-lang/$e.elf "$C/"
 done
 # Pascal: p2c's configuration, the Turbo units' headers and their run time
@@ -27,6 +27,8 @@ cp -R lang/pascal/include "$C/pascal/"
 # Forth: the sources its dictionary is built from on the board (once), and fk.fth
 cp -R third_party/pforth/fth "$C/forth/"
 cp lang/forth/fk.fth "$C/forth/"
+# Perl: its library (modules written in Perl, FK.pm); site/ for one's own
+[ -d build-lang/perl/lib ] && cp -R build-lang/perl/lib "$C/perl/"
 # Java: the class library (with the package fk)
 [ -f build-lang/minijvm_rt.jar ] && cp build-lang/minijvm_rt.jar "$C/java/"
 echo "what the languages translate and build, made on the board (Pascal's C, assembly's .elf)" > "$C/out/README.txt"

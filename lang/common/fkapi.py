@@ -5,6 +5,7 @@
   lang/common/fkapi.py quickjs OUT.c          QuickJS's fk object (the same)
   lang/common/fkapi.py wren OUT.c             Wren's fk module: classes Fk, Gfx, Text...
   lang/common/fkapi.py java OUT.h DIR         Java's: the natives, and the package fk in DIR/fk
+  lang/common/fkapi.py perl OUT.h FK.pm       Perl's: the XS of FK::Gfx::line and the rest, FK.pm's constants
   lang/common/fkapi.py list                   the functions and how they are bound
 
 A function whose arguments are ints, unsigneds, strings (const char *) or
@@ -350,6 +351,57 @@ def java(path, jdir):
         open(os.path.join(jdir, "fk", cls + ".java"), "w").write("\n".join(j) + "\n")
 
 
+# ---- Perl (miniperl: XS registered at its start, lang/perl/fk_perl.c) ----
+
+def perl(path, pm):
+    fs = [f for f in functions() if simple(f)]
+    o = ["/* frank-dev — Perl's FK XS, made by lang/common/fkapi.py from <fk.h>: do not edit */", ""]
+    reg = []
+    for name, group, short, ret, argl, names in fs:
+        ks = [ARG[a] for a in argl]
+        r = RET[ret]
+        pkg = "FK::" + group.capitalize() if group else "FK"
+        body = ["    dXSARGS;",
+                f'    if (items != {len(ks)}) croak_xs_usage(cv, "{", ".join(names)}");']
+        cargs = []
+        for i, k in enumerate(ks):
+            if k == "i":
+                cargs.append(f"(int)SvIV(ST({i}))")
+            elif k == "u":
+                cargs.append(f"(unsigned)SvUV(ST({i}))")
+            else:
+                cargs.append(f"SvPV_nolen(ST({i}))")
+        call = f"fk_{name}({', '.join(cargs)})"
+        if r == "v":
+            body += [f"    {call};", "    XSRETURN_EMPTY;"]
+        elif r == "i":
+            body += [f"    const IV r = (IV){call};", "    ST(0) = sv_2mortal(newSViv(r));", "    XSRETURN(1);"]
+        elif r == "u":
+            body += [f"    const UV r = (UV){call};", "    ST(0) = sv_2mortal(newSVuv(r));", "    XSRETURN(1);"]
+        elif r == "q":   # (32-bit IVs: as a number)
+            body += [f"    const NV r = (NV){call};", "    ST(0) = sv_2mortal(newSVnv(r));", "    XSRETURN(1);"]
+        elif r == "s":
+            body += [f"    const char *r = {call};", "    ST(0) = r ? sv_2mortal(newSVpv(r, 0)) : &PL_sv_undef;",
+                     "    XSRETURN(1);"]
+        else:
+            body += [f"    ST(0) = {call} ? &PL_sv_yes : &PL_sv_no;", "    XSRETURN(1);"]
+        o.append(f"XS(fkp_{name});\nXS(fkp_{name}) {{\n" + "\n".join(body) + "\n}")
+        reg.append(f'    newXS("{pkg}::{short}", fkp_{name}, __FILE__);')
+    o.append("")
+    o.append("static void fkp_gen_boot(pTHX) {")
+    o += reg
+    o.append("}")
+    open(path, "w").write("\n".join(o) + "\n")
+    p = ["# frank-dev — the board's API for Perl (<fk.h>), made by lang/common/fkapi.py: do not edit.",
+         "# The functions are there from the start (FK::Gfx::line, FK::Text::puts, FK::beep...);",
+         "# use FK brings the constants (FK::KEY_UP...).",
+         "package FK;", "use strict;", "our $VERSION = '1.00';", "use constant {"]
+    for k, v in constants():
+        p.append(f"    {k} => {v},")
+    p += ["};", "1;"]
+    open(pm, "w").write("\n".join(p) + "\n")
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "micropython":
         micropython(sys.argv[2])
@@ -357,6 +409,8 @@ def main():
         quickjs(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "wren":
         wren(sys.argv[2])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "perl":
+        perl(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "java":
         java(sys.argv[2], sys.argv[3])
     elif sys.argv[1:] == ["list"]:
