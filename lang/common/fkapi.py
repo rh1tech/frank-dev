@@ -6,6 +6,9 @@
   lang/common/fkapi.py wren OUT.c             Wren's fk module: classes Fk, Gfx, Text...
   lang/common/fkapi.py java OUT.h DIR         Java's: the natives, and the package fk in DIR/fk
   lang/common/fkapi.py perl OUT.h FK.pm       Perl's: the XS of FK::Gfx::line and the rest, FK.pm's constants
+  lang/common/fkapi.py tcl OUT.h              Jim Tcl's: the commands fk::gfx::line and the rest, the constants
+  lang/common/fkapi.py berry OUT.h fk.be      Berry's: natives fk_gfx_line..., and the module fk.be (fk.gfx.line)
+  lang/common/fkapi.py scheme OUT.h           s7 Scheme's: (fk-gfx-line ...) and the rest, fk-KEY-UP...
   lang/common/fkapi.py list                   the functions and how they are bound
 
 A function whose arguments are ints, unsigneds, strings (const char *) or
@@ -402,6 +405,150 @@ def perl(path, pm):
     open(pm, "w").write("\n".join(p) + "\n")
 
 
+# ---- Tcl (Jim Tcl: commands fk::gfx::line..., lang/tcl/tcl_frank.c) ----
+
+def tcl(path):
+    fs = [f for f in functions() if simple(f)]
+    o = ["/* frank-dev — Jim Tcl's fk commands, made by lang/common/fkapi.py from <fk.h>: do not edit */", ""]
+    reg = []
+    for name, group, short, ret, argl, names in fs:
+        ks = [ARG[a] for a in argl]
+        r = RET[ret]
+        cmd = "fk::" + (group + "::" if group else "") + short
+        body = [f"    if (argc != {len(ks) + 1}) {{",
+                f'        Jim_WrongNumArgs(interp, 1, argv, "{" ".join(names)}");',
+                "        return JIM_ERR;", "    }"]
+        cargs = []
+        for i, k in enumerate(ks):
+            if k in "iu":
+                body += [f"    jim_wide a{i};", f"    if (Jim_GetWide(interp, argv[{i + 1}], &a{i}) != JIM_OK) return JIM_ERR;"]
+                cargs.append(f"({'int' if k == 'i' else 'unsigned'})a{i}")
+            else:
+                cargs.append(f"Jim_String(argv[{i + 1}])")
+        call = f"fk_{name}({', '.join(cargs)})"
+        if r == "v":
+            body.append(f"    {call};")
+        elif r in "iuq":
+            body.append(f"    Jim_SetResultInt(interp, (jim_wide){call});")
+        elif r == "s":
+            body += [f"    const char *r = {call};", "    Jim_SetResultString(interp, r ? r : \"\", -1);"]
+        else:
+            body.append(f"    Jim_SetResultBool(interp, {call} != NULL);")
+        body.append("    return JIM_OK;")
+        o.append(f"static int fkt_{name}(Jim_Interp *interp, int argc, Jim_Obj *const *argv) {{\n" + "\n".join(body) + "\n}")
+        reg.append(f'    Jim_CreateCommand(interp, "{cmd}", fkt_{name}, NULL, NULL);')
+    o.append("")
+    o.append("static void fkt_gen_init(Jim_Interp *interp) {")
+    o += reg
+    for k, v in constants():
+        o.append(f'    Jim_SetGlobalVariableStr(interp, "fk::{k}", Jim_NewIntObj(interp, {v}));')
+    o.append("}")
+    open(path, "w").write("\n".join(o) + "\n")
+
+
+# ---- Berry (natives as globals, arranged by fk.be: import fk; fk.gfx.line(...)) ----
+
+def berry(path, be):
+    fs = [f for f in functions() if simple(f)]
+    o = ["/* frank-dev — Berry's fk natives, made by lang/common/fkapi.py from <fk.h>: do not edit */", ""]
+    reg, mod, groups = [], [], []
+    for name, group, short, ret, argl, names in fs:
+        ks = [ARG[a] for a in argl]
+        r = RET[ret]
+        dotted = "fk." + (group + "." if group else "") + short
+        body = [f"    if (be_top(vm) != {len(ks)}) be_raise(vm, \"type_error\", \"{dotted}({', '.join(names)})\");"]
+        cargs = []
+        for i, k in enumerate(ks):
+            if k == "i":
+                cargs.append(f"(int)be_toint(vm, {i + 1})")
+            elif k == "u":
+                cargs.append(f"(unsigned)be_toint(vm, {i + 1})")
+            elif k == "s":
+                cargs.append(f"be_tostring(vm, {i + 1})")
+            else:
+                cargs.append(f"fkb_buf(vm, {i + 1})")
+        call = f"fk_{name}({', '.join(cargs)})"
+        if r == "v":
+            body += [f"    {call};", "    be_return_nil(vm);"]
+        elif r in "iuq":
+            body += [f"    be_pushint(vm, (bint){call});", "    be_return(vm);"]
+        elif r == "s":
+            body += [f"    const char *r = {call};", "    if (r) be_pushstring(vm, r); else be_pushnil(vm);", "    be_return(vm);"]
+        else:
+            body += [f"    be_pushbool(vm, {call} != NULL);", "    be_return(vm);"]
+        o.append(f"static int fkb_{name}(bvm *vm) {{\n" + "\n".join(body) + "\n}")
+        reg.append(f'    be_regfunc(vm, "fk_{name}", fkb_{name});')
+        if group and group not in groups:
+            groups.append(group)
+        mod.append(f"fk.{group + '.' if group else ''}{short} = fk_{name}")
+    o.append("")
+    o.append("static void fkb_gen_init(bvm *vm) {")
+    o += reg
+    o.append("}")
+    open(path, "w").write("\n".join(o) + "\n")
+    b = ["# frank-dev — the board's API for Berry (<fk.h>), made by lang/common/fkapi.py: do not edit.",
+         "# import fk; fk.gfx.line(0, 0, 319, 239, 15), fk.text.puts(...), fk.beep(440, 100), fk.KEY_UP",
+         'var fk = module("fk")']
+    for g in ("gfx", "rtc", "music"):   # (the by-hand ones' groups, even with none made here)
+        if g not in groups:
+            groups.append(g)
+    for g in groups:
+        b.append(f'fk.{g} = module("{g}")')
+    b += mod
+    b += ["fk.key = fk_key", "fk.key_wait = fk_key_wait", "fk.key_event = fk_key_event", "fk.mouse = fk_mouse",
+          "fk.gfx.info = fk_gfx_info", "fk.rtc.get = fk_rtc_get", "fk.rtc.set = fk_rtc_set",
+          "fk.music.info = fk_music_info"]
+    for k, v in constants():
+        b.append(f"fk.{k} = {v}")
+    b.append("return fk")
+    open(be, "w").write("\n".join(b) + "\n")
+
+
+# ---- Scheme (s7: (fk-gfx-line 0 0 319 239 15), lang/scheme/scheme_frank.c) ----
+
+def scheme(path):
+    fs = [f for f in functions() if simple(f)]
+    o = ["/* frank-dev — s7 Scheme's fk functions, made by lang/common/fkapi.py from <fk.h>: do not edit */", ""]
+    reg = []
+    for name, group, short, ret, argl, names in fs:
+        ks = [ARG[a] for a in argl]
+        r = RET[ret]
+        sname = ("fk-" + (group + "-" if group else "") + short).replace("_", "-")
+        body = []
+        if ks:
+            body.append("    s7_pointer p = args;")
+        cargs = []
+        for i, k in enumerate(ks):
+            body.append(f"    s7_pointer x{i} = s7_car(p);" + (" p = s7_cdr(p);" if i < len(ks) - 1 else ""))
+            if k in "iu":
+                body.append(f'    if (!s7_is_real(x{i})) return s7_wrong_type_arg_error(sc, "{sname}", {i + 1}, x{i}, "a number");')
+                cargs.append(f"({'int' if k == 'i' else 'unsigned'})fks_int(sc, x{i})")
+            else:
+                body.append(f'    if (!s7_is_string(x{i})) return s7_wrong_type_arg_error(sc, "{sname}", {i + 1}, x{i}, "a string");')
+                cargs.append(f"s7_string(x{i})")
+        call = f"fk_{name}({', '.join(cargs)})"
+        if r == "v":
+            body += [f"    {call};", "    return s7_unspecified(sc);"]
+        elif r in "iuq":
+            body.append(f"    return s7_make_integer(sc, (s7_int){call});")
+        elif r == "s":
+            body += [f"    const char *r = {call};", "    return r ? s7_make_string(sc, r) : s7_f(sc);"]
+        else:
+            body.append(f"    return s7_make_boolean(sc, {call} != NULL);")
+        if not ks:
+            body.insert(0, "    (void)args;")
+        o.append(f"static s7_pointer fks_{name}(s7_scheme *sc, s7_pointer args) {{\n" + "\n".join(body) + "\n}")
+        doc = f"({sname}{''.join(' ' + n.replace('_', '-') for n in names)})"
+        reg.append(f'    s7_define_function(sc, "{sname}", fks_{name}, {len(ks)}, 0, false, "{doc}");')
+    o.append("")
+    o.append("static void fks_gen_init(s7_scheme *sc) {")
+    o += reg
+    for k, v in constants():
+        o.append(f'    s7_define_constant(sc, "fk-{k.replace("_", "-")}", s7_make_integer(sc, {v}));')
+    o.append("}")
+    open(path, "w").write("\n".join(o) + "\n")
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "micropython":
         micropython(sys.argv[2])
@@ -409,6 +556,12 @@ def main():
         quickjs(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "wren":
         wren(sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "scheme":
+        scheme(sys.argv[2])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "berry":
+        berry(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "tcl":
+        tcl(sys.argv[2])
     elif len(sys.argv) >= 4 and sys.argv[1] == "perl":
         perl(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "java":

@@ -15,11 +15,6 @@ int fscanf(FILE *f, const char *fmt, ...);
 #define fileno(f) ((int)(f))
 struct stat;
 int fstat(int fd, struct stat *st);
-#include <string.h>
-static inline size_t strnlen(const char *s, size_t n) {
-    size_t i = 0;
-    while (i < n && s[i]) i++;
-    return i;
-}
+#include <string.h>   /* (strnlen: the C library's) */
 #define strerror(e) ((void)(e), "error")
 #endif

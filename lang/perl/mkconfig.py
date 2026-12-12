@@ -5,7 +5,7 @@
 
 Configure cannot run on the board, so it runs once on the PC (sh Configure -des
 -Uusethreads -Uusedl) and this sets what differs: 32-bit sizes with 64-bit
-integers, the board's headers (src/cc/include, lang/perl/compat) and none of
+integers, the board's headers (src/cc/include, lang/common/posix/include) and none of
 what it does not have (processes, signals, sockets, users, locales, IPC, mmap,
 dynamic loading). Perl's own
 config_h.SH then makes config.h from it (lang/perl/build.sh).
@@ -19,7 +19,7 @@ import sys
 # the headers the board has (src/cc/include); every other i_ is undef
 HEADERS = {"i_dirent", "i_fenv", "i_inttypes", "i_stdbool", "i_stdint", "i_stdlib", "i_sysstat", "i_systime",
            "i_systypes", "i_time", "i_unistd", "i_fcntl",
-           # lang/perl/compat's
+           # lang/common/posix/include's
            "i_pwd", "i_grp", "i_locale"}
 
 # functions it has not: d_ names (regular expressions over the name after d_)

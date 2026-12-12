@@ -3,7 +3,8 @@
 Everything here runs on the board as it is: Enter on a file in the commander,
 `run FILE [args]` on the command line, or Ctrl+F9 in the IDE. C sources are
 compiled on the board by TinyCC in a fraction of a second; Lua scripts run in
-Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
+Lua 5.4. `tools/sdcard.sh` puts them all into `sdcard/frankdev`, to copy to
+the card (`tools/card.sh` uploads it).
 
 ## The other languages (`/frankdev/<lang>`)
 
@@ -11,7 +12,7 @@ Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
 languages are timed with) and `error` (an error the IDE goes to) for each:
 `bbcbasic/` (with `mandel`, `lines`, `sys`, `deep`, `sound`), `python/`,
 `js/`, `lisp/`, `pascal/` (`graph.pas`: the BGI), `forth/`, `wren/`, `perl/`
-(`modules.pl`: Perl's own modules), `asm/`,
+(`modules.pl`: Perl's own modules), `tcl/`, `berry/`, `scheme/`, `asm/`,
 `java/` (`Stars`, `Bench`, `Oops`; their classes made on a PC by
 `java/build.sh`)
 ([docs/languages.md](../docs/languages.md)).

@@ -1,0 +1,10 @@
+; Graphics through the fk functions: 320x240, 256 colours
+(fk-gfx-open 320 240 8)
+(do ((i 0 (+ i 1))) ((= i 64)) (fk-gfx-palette i (logior (ash (* i 4) 16) (- 255 (* i 4)))))
+(do ((r 120 (- r 4))) ((<= r 0)) (fk-gfx-disc 160 120 r (modulo (quotient r 2) 64)))
+(do ((a 0 (+ a 10))) ((>= a 360))
+  (let ((t (/ (* a 3.14159265) 180)))
+    (fk-gfx-line 160 120 (+ 160 (floor (* 110 (cos t)))) (+ 120 (floor (* 110 (sin t)))) 255)))
+(fk-gfx-text 8 8 "s7 Scheme + fk-gfx" 255 -1)
+(fk-key-wait)
+(fk-gfx-close)

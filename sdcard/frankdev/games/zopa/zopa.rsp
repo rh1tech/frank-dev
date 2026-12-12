@@ -1,0 +1,3 @@
+# Dangerous Dev in the Z0PA Factory: "run zopa.rsp [LEVEL]", Enter on it, or
+# Ctrl+F9 on it in the IDE. F9 links it into zopa.elf.
+main.c game.c gfx.c art.c puppet.c snd.c music.c levels.c

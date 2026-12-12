@@ -4,8 +4,8 @@ A programming workstation for the FRANK RP2350 boards. It starts into a
 two-panel file manager in the manner of Volkov Commander, with a Turbo
 Pascal–style IDE, two C compilers that run on the board itself (TinyCC, and
 gcc 2.95.3 optimising for Thumb), Lua 5.4, more languages from the card (BBC
-BASIC, MicroPython, JavaScript, Lisp, Turbo Pascal, Forth, Wren, Perl, Java,
-assembly), and one API to the whole board: the text screen and graphics
+BASIC, MicroPython, JavaScript, Lisp, Turbo Pascal, Forth, Wren, Perl, Tcl,
+Berry, Scheme, Java, assembly), and one API to the whole board: the text screen and graphics
 modes, sound, keys, the mouse and pads, the clock, the network and the
 expansion header. Built on [frank-sdk](https://github.com/rh1tech/frank-sdk);
 developed on the FRANK PGA (RP2350B, 8 MB PSRAM).
@@ -18,8 +18,8 @@ What it can do, from the card:
 - more languages from the card, listed in `/frankdev/lang/languages.ini` (one
   added without a new firmware): BBC BASIC, MicroPython, QuickJS (JavaScript),
   uLisp, Turbo Pascal (p2c and TinyCC; Borland's demos run), pForth, Wren,
-  Perl 5, Java (miniJVM; javac on a PC) and Thumb assembly, each with the
-  board's API, its prompt, and its errors in the IDE
+  Perl 5, Tcl, Berry, Scheme, Java (miniJVM; javac on a PC) and Thumb
+  assembly, each with the board's API, its prompt, and its errors in the IDE
   ([docs/languages.md](docs/languages.md))
 - `gcc @doom.gcc`: build DOOM (89 files) or Prince of Persia on the board,
   with an optimising compiler, and play them
@@ -52,7 +52,7 @@ What it can do, from the card:
 | [docs/usage.md](docs/usage.md) | the commander, the shell, the IDE, projects, Lua, the network, PicoMite programs, the settings, the keys |
 | [docs/programming.md](docs/programming.md) | writing programs: TinyCC and gcc on the board, programs built on a PC, the C library, the limits |
 | [docs/api.md](docs/api.md) | `<fk.h>` in full, for C and for Lua |
-| [docs/languages.md](docs/languages.md) | the languages on the card: BBC BASIC, Python, JavaScript, Lisp, Pascal, Forth, Wren, Perl, Java, assembly; adding one |
+| [docs/languages.md](docs/languages.md) | the languages on the card: BBC BASIC, Python, JavaScript, Lisp, Pascal, Forth, Wren, Perl, Tcl, Berry, Scheme, Java, assembly; adding one |
 | [docs/console.md](docs/console.md) | the development console and the bench tools |
 | [examples/README.md](examples/README.md) | games (Tetris to DOOM), demos, Lua scripts, utilities |
 
@@ -79,9 +79,13 @@ input is its own). On the Murmulator 1.x's 4 MB flash frank-dev takes the top
 1. Flash the firmware: hold BOOTSEL, plug the board in and copy the image for
    it (`m2_frank-dev_A_BB.uf2` and the rest, from `./release.sh`) to the
    drive it shows (or `picotool load -x`).
-2. Put the examples and the compiler on a FAT microSD card: `tools/card.sh`
-   with the board connected copies them under `/frankdev` (the examples,
-   DOOM's and Prince's sources, gcc's `cc1.elf` in `/frankdev/gcc`).
+2. Put the card's files on a FAT32 microSD card: `tools/sdcard.sh` makes
+   them in `sdcard/` (the languages and their examples, the C and Lua examples,
+   DOOM and Prince of Persia built and their sources, gcc's `cc1.elf`), laid
+   out as the card's root: copy its contents there, or upload them with
+   `tools/card.sh` with the board connected. (A release has the same as
+   `card/`.) The games' data are not included: DOOM's WADs go in `/idtech1`,
+   Prince of Persia's files as `examples/prince/README.md` says.
    Game data is not included: DOOM wants a WAD in `/idtech1`, Prince of
    Persia its files in `/prince` ([examples/prince](examples/prince/README.md)).
 3. Boot. The commander opens on the card (`C:`; a USB stick in the host port

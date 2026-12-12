@@ -1,0 +1,11 @@
+# Prince of Persia built on the board with gcc 2.95.3: in this directory, type
+#   gcc @prince.gcc
+# then: run prince.elf   (build.sh is the same build on a PC, with today's gcc;
+# setjmp/longjmp come from the firmware here, from port/setjmp.S there)
+-O2 -w -o prince.elf -Ishim -Iport -Iport/SDL2 -Ipop -I. -include shim/prince_libc.h
+-DPOP_RP2350 -DRP_SDL_FEATURE_WINDOW=0 -DRP_SDL_FEATURE_MESSAGEBOX=0 -DRP_SDL_FEATURE_AUDIO=1
+-DRP_SDL_FEATURE_JOYSTICK=0 -DRP_SDL_FEATURE_GAMECONTROLLER=0 -DRP_SDL_FEATURE_HAPTIC=0 -DSTBI_NO_THREAD_LOCALS
+pop/data.c pop/lighting.c pop/menu.c pop/midi.c pop/opl3.c pop/options.c pop/replay.c 
+pop/screenshot.c pop/seg000.c pop/seg001.c pop/seg002.c pop/seg003.c pop/seg004.c pop/seg005.c 
+pop/seg006.c pop/seg007.c pop/seg008.c pop/seg009.c pop/seqtbl.c pop/stb_vorbis.c
+port/SDL_port.c port/stb_image_impl.c port/pop_main.c glue.c

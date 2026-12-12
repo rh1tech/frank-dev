@@ -137,10 +137,10 @@ the API ([api.md](api.md)). Ctrl+C stops any loop.
 ## Other languages
 
 BBC BASIC, MicroPython, QuickJS, uLisp, Turbo Pascal, pForth, Wren, Perl,
-Java and Thumb assembly run from the card, as `run file`, Enter on it,
-Ctrl+F9 in the IDE, or their commands (`basic`, `python`, `js`, `lisp`,
-`pascal`, `forth`, `wren`, `perl`, `java`, `asm`; alone: the prompt; Java's
-classes are compiled on a PC). `lang` lists them. [languages.md](languages.md) has each one, and how to
+Tcl, Berry, Scheme, Java and Thumb assembly run from the card, as `run file`,
+Enter on it, Ctrl+F9 in the IDE, or their commands (`basic`, `python`, `js`,
+`lisp`, `pascal`, `forth`, `wren`, `perl`, `tcl`, `berry`, `scheme`, `java`,
+`asm`; alone: the prompt; Java's classes are compiled on a PC). `lang` lists them. [languages.md](languages.md) has each one, and how to
 add another.
 
 ## The network

@@ -41,7 +41,7 @@ taking keyboards and mice.
 | `tools/upload.py FILE /PATH PORT` | a file to the card |
 | `tools/uploaddir.py DIR /PATH PORT [--skip NAME]` | a directory tree to the card |
 | `tools/download.py /PATH FILE PORT` | a file from the card |
-| `tools/card.sh [PORT]` | the examples, DOOM's and Prince's sources and `cc1.elf` to the card |
+| `tools/card.sh [PORT]` | the card's files (`tools/sdcard.sh` makes them in `sdcard/`) to the card |
 | `tools/fkcc` | build a program on a PC ([programming.md](programming.md)) |
 | `tools/gcc295/build.sh` | build `cc1.elf`, gcc 2.95.3's compiler for the card |
 | `tools/gcc295/parser.sh` | regenerate gcc's C parser from `c-parse.in` (bison 1.875, in a container) |

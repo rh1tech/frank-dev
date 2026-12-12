@@ -15,6 +15,9 @@ language is added, updated or taken away without a new firmware.
 | `forth` | pForth (ANS Forth) | `.fth` `.fs` `.4th` | `pforth.elf`, 54 KB | 277 ms |
 | `wren` | Wren 0.4 (classes, fibers) | `.wren` | `wren.elf`, 153 KB | 845 ms |
 | `perl` | Perl 5.40 (miniperl: the language whole, the modules written in Perl) | `.pl` `.pm` | `perl.elf`, 3.1 MB, and `perl/lib` | 1144 ms |
+| `tcl` | Tcl (Jim Tcl 0.84) | `.tcl` | `tcl.elf`, 235 KB | 3314 ms |
+| `berry` | Berry (classes, closures, a small fast VM) | `.be` | `berry.elf`, 261 KB, and `berry/fk.be` | 2018 ms |
+| `scheme` | Scheme (s7: R7RS and more) | `.scm` `.ss` | `scheme.elf`, 1.5 MB | 4805 ms |
 | `java` | Java 8 (miniJVM; javac on a PC) | `.java` `.class` `.jar` | `java.elf`, 398 KB, and `java/minijvm_rt.jar` | 208 ms |
 | `asm` | ARM Thumb assembly (fkas, the firmware's) | `.s` `.asm` | the firmware's `gcc` | — |
 
@@ -32,8 +35,9 @@ language is added, updated or taken away without a new firmware.
 - Ctrl+C (Ctrl+Break) stops any of them; the memory, files and screen come
   back as for any program.
 
-`tools/card.sh` puts the interpreters and `examples/<lang>` (as
-`/frankdev/<lang>`) on the card; `tools/langs.sh` builds them alone.
+`tools/sdcard.sh` puts the interpreters (in `lang/`) and `examples/<lang>` (as
+`<lang>/`) into `sdcard/frankdev`, to copy to the card (`tools/card.sh`
+uploads it); `tools/langs.sh` builds the interpreters alone.
 
 ## The board's API
 
@@ -52,6 +56,9 @@ each binding from `fk.h` itself, so they follow the API as it grows.
 | Forth | any function by name: `FK-SYM`, `CALL0`..`CALL7` | `FK: fk_gfx_line LINE  0 0 319 239 15 LINE CALL5 DROP` |
 | Wren | `import "fk" for Gfx, Text, Fk` | `Gfx.line(0, 0, 319, 239, 15)` |
 | Perl | the package `FK`: `FK::Gfx::line`, `FK::Text::puts`, `FK::beep`... | `FK::Gfx::line(0, 0, 319, 239, 15)` |
+| Tcl | commands `fk::gfx::line`, `fk::text::puts`, `fk::beep`... | `fk::gfx::line 0 0 319 239 15` |
+| Berry | `import fk` | `fk.gfx.line(0, 0, 319, 239, 15)` |
+| Scheme | functions `fk-gfx-line`, `fk-text-puts`, `fk-beep`... | `(fk-gfx-line 0 0 319 239 15)` |
 | Java | the package `fk`: `fk.Fk`, `fk.Gfx`, `fk.Text`... | `Gfx.line(0, 0, 319, 239, 15)` |
 | Assembly | `bl` to any function | `bl fk_gfx_line` |
 
@@ -186,6 +193,48 @@ constants:
 A `die` no `eval` catches, or a syntax error, goes to the IDE with its line.
 `perl` alone is a prompt: a line is run and its value printed. A start
 takes about 2 s, as the interpreter is 3 MB.
+
+### Tcl
+
+Steve Bennett's Jim Tcl: Tcl 8.5's language (lists, dicts, `proc`, `upvar`,
+`uplevel`, `apply`, `lmap`, `try`, `regexp`), with:
+- arrays, `clock`, `glob`, `file`;
+- files through `open`, `gets` and `puts`;
+- 64-bit integers.
+
+`exec` fails, as there are no processes. The board's API is commands
+(`fk::gfx::line 0 0 319 239 15`, `fk::text::puts`, `fk::beep 440 100`);
+`fk::key` gives `{code mods hid}` or `{}`, and the constants are variables
+such as `$::fk::KEY_UP`. `tcl` alone is jimsh's prompt.
+
+### Berry
+
+Berry, the scripting language of Tasmota: classes, closures, maps, lists,
+ranges, `bytes`, and the modules `string`, `math`, `json`, `os`, `time`,
+`introspect`. `import fk` is the board's API:
+- functions: `fk.gfx.line(0, 0, 319, 239, 15)`, `fk.text.puts`, `fk.beep(440, 100)`;
+- `fk.key()` as `[code, mods, hid]` or `nil`;
+- constants such as `fk.KEY_UP`.
+
+`fk.be` in `/frankdev/lang/berry` arranges it; modules of your own go there
+or beside the script. `berry` alone is its prompt.
+
+### Scheme
+
+Bill Schottstaedt's s7: R7RS with:
+- hash tables and vectors of every kind, applicable as functions;
+- `define-macro`, first-class environments, `format`;
+- exact rationals and 64-bit integers.
+
+No complex numbers, no big integers. The board's API is functions:
+`(fk-gfx-line 0 0 319 239 15)`, `(fk-text-puts ...)`, `(fk-beep 440 100)`;
+`(fk-key)` gives `(code mods hid)` or `#f`, and constants look like
+`fk-KEY-UP`. `scheme` alone is a prompt that takes lines until the brackets
+close.
+
+The three share `lang/common/posix` with Perl: file descriptors over the
+board's files, stat, an environment, and what the C library leaves out.
+Their errors go to the IDE with their line, and Ctrl+C stops them.
 
 ### Java
 

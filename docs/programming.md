@@ -66,8 +66,8 @@ dg/am_map.c dg/d_event.c ...
 
 `-v` shows each step. A file goes through TinyCC's preprocessor (with
 `__GCC295__` and `__GNUC__` 2.95 defined), gcc's compiler proper (`cc1`, at
-`/frankdev/gcc/cc1.elf`: put there by `tools/card.sh`, built by
-`tools/gcc295/build.sh`), and fkas, the firmware's Thumb-1 assembler; TinyCC
+`/frankdev/gcc/cc1.elf`: built by `tools/gcc295/build.sh`, put on the card
+by `tools/sdcard.sh`), and fkas, the firmware's Thumb-1 assembler; TinyCC
 links. Loading `cc1` takes about a second, compiling a file a few more; DOOM's
 89 files build in under ten minutes, Prince of Persia's 24 in about five.
 

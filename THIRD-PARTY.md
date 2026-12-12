@@ -39,5 +39,8 @@ where frank-dev changed a file, the file says so at its top ("Altered for frank-
 | Wren | [Wren](https://wren.io) 0.4 | Robert Nystrom and contributors | MIT | `third_party/wren/LICENSE` |
 | Java | [miniJVM](https://github.com/digitalgust/miniJVM) (the interpreter; `minijvm_rt.jar`, its class library) | Gust (digitalgust) and contributors | MIT; the class library GPL-2.0 with the Classpath exception, its licences in the jar's META-INF | `third_party/minijvm/LICENSE` |
 | Perl | [Perl 5](https://www.perl.org) 5.40.2 (miniperl, and its library's modules written in Perl) | Larry Wall and the Perl 5 Porters | Artistic 1.0 or GPL-1.0-or-later | `third_party/perl/Artistic`, `third_party/perl/Copying` |
+| Tcl | [Jim Tcl](https://jim.tcl-lang.org) 0.84 (its single-file `jimsh0.c` with the standard extensions) | Steve Bennett, Salvatore Sanfilippo and contributors | BSD-2-Clause | `third_party/jimtcl/LICENSE` |
+| Berry | [Berry](https://github.com/berry-lang/berry) | Guan Wenliang and contributors | MIT | `third_party/berry/LICENSE` |
+| Scheme | [s7](https://ccrma.stanford.edu/software/snd/snd/s7.html) | Bill Schottstaedt | 0BSD | `third_party/s7/LICENSE` |
 | (Pascal's BGI text) | MicroPython's PetMe128 8x8 font | Damien P. George | MIT | `third_party/micropython/LICENSE` |
 

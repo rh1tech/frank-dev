@@ -1,0 +1,16 @@
+; Scheme (s7) on frank-dev: hello
+(display "Hello from s7 Scheme on frank-dev!") (newline)
+(define (range a b) (if (> a b) '() (cons a (range (+ a 1) b))))
+(define squares (map (lambda (i) (* i i)) (range 1 10)))
+(format #t "squares: ~A~%" squares)
+(define count (make-hash-table))
+(for-each (lambda (c) (hash-table-set! count c (+ 1 (or (hash-table-ref count c) 0))))
+          (string->list "mississippi"))
+(format #t "letters: ~{~A~^ ~}~%"
+        (map (lambda (c) (format #f "~A=~A" c (count c))) (sort! (map car count) char<?)))
+(define (fact n) (if (< n 2) 1 (* n (fact (- n 1)))))
+(format #t "20! = ~A~%" (fact 20))
+(define (compose . fs) (lambda (x) (let loop ((fs (reverse fs)) (x x)) (if (null? fs) x (loop (cdr fs) ((car fs) x))))))
+(format #t "composed: ~A~%" ((compose (lambda (x) (* x 2)) (lambda (x) (+ x 1))) 5))
+(format #t "2**0.5 = ~,6F, 1/3 + 1/6 = ~A~%" (sqrt 2) (+ 1/3 1/6))
+(display "Привет, мир (UTF-8)") (newline)

@@ -78,9 +78,9 @@ XS(fkp_died) {
 
 /* "message at FILE line N." (the last such): the IDE goes there */
 static void tell_ide(pTHX) {
-    extern const char *frank_perl_first_error(void);   /* posix_frank.c */
+    extern const char *frank_first_error(void);   /* posix_frank.c */
     const char *m = died;
-    if (!*m) m = frank_perl_first_error();   /* a compilation's: the first one it printed */
+    if (!*m) m = frank_first_error();   /* a compilation's: the first one it printed */
     if (!*m) {
         SV *e = ERRSV;
         if (!e || !SvTRUE(e)) return;

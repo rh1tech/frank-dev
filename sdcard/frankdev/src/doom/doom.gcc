@@ -1,0 +1,19 @@
+# DOOM built on the board with gcc 2.95.3: in this directory, type
+#   gcc @doom.gcc
+# then: run doom.elf   (build.sh is the same build on a PC, with today's gcc)
+-O2 -o doom.elf -Ishim -Idg -Isnd -I. -include shim/doom_libc.h
+-DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=240 -DNORMALUNIX -DLINUX -DFEATURE_SOUND
+-DPICO_BUILD=1 -DUSE_EMU8950_OPL=1 -DEMU8950_NO_RATECONV=1 -DEMU8950_NO_TIMER=1 -DEMU8950_NO_TEST_FLAG=1 -DEMU8950_NO_TLL=1
+dg/am_map.c dg/d_event.c dg/d_items.c dg/d_iwad.c dg/d_loop.c dg/d_main.c dg/d_mode.c dg/d_net.c 
+dg/doomdef.c dg/doomgeneric.c dg/doomstat.c dg/dstrings.c dg/dummy.c dg/f_finale.c dg/f_wipe.c 
+dg/g_game.c dg/hu_lib.c dg/hu_stuff.c dg/i_cdmus.c dg/i_endoom.c dg/i_input.c dg/i_joystick.c 
+dg/i_scale.c dg/i_sound.c dg/i_system.c dg/i_timer.c dg/i_video.c dg/info.c dg/m_argv.c dg/m_bbox.c 
+dg/m_cheat.c dg/m_config.c dg/m_controls.c dg/m_fixed.c dg/m_menu.c dg/m_misc.c dg/m_random.c 
+dg/memio.c dg/mus2mid.c dg/p_ceilng.c dg/p_doors.c dg/p_enemy.c dg/p_floor.c dg/p_inter.c 
+dg/p_lights.c dg/p_map.c dg/p_maputl.c dg/p_mobj.c dg/p_plats.c dg/p_pspr.c dg/p_saveg.c 
+dg/p_setup.c dg/p_sight.c dg/p_spec.c dg/p_switch.c dg/p_telept.c dg/p_tick.c dg/p_user.c 
+dg/r_bsp.c dg/r_data.c dg/r_draw.c dg/r_main.c dg/r_plane.c dg/r_segs.c dg/r_sky.c dg/r_things.c 
+dg/s_sound.c dg/sha1.c dg/sounds.c dg/st_lib.c dg/st_stuff.c dg/statdump.c dg/tables.c dg/v_video.c 
+dg/w_checksum.c dg/w_file_stdc.c dg/w_file.c dg/w_main.c dg/w_wad.c dg/wi_stuff.c dg/z_zone.c 
+snd/emu8950.c snd/i_oplmusic.c snd/midifile.c snd/opl_api.c snd/opl_fk.c snd/opl_queue.c
+i_fksound.c doomgeneric_fk.c

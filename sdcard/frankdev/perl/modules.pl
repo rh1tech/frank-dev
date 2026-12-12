@@ -1,0 +1,34 @@
+# Perl's own modules on the card: Data::Dumper, List::Util, JSON::PP, Getopt::Long, files
+use strict;
+use warnings;
+use Data::Dumper;
+use List::Util qw(sum max first reduce shuffle);
+use JSON::PP;
+use Getopt::Long qw(GetOptionsFromArray);
+use Time::Local;
+use Text::Wrap;
+
+$Data::Dumper::Sortkeys = 1;
+$Data::Dumper::Indent = 1;
+my $board = { name => 'PGA', cpu => 'RP2350', mhz => 504, ram => [520, 8192] };
+print Dumper($board);
+my @n = (3, 1, 4, 1, 5, 9, 2, 6);
+printf "sum %d, max %d, first > 4: %d, product %d\n", sum(@n), max(@n), (first { $_ > 4 } @n), (reduce { $a * $b } @n);
+my $json = JSON::PP->new->canonical->pretty;
+my $text = $json->encode($board);
+print $text;
+print "back: ", $json->decode($text)->{ram}[1], " KB\n";
+my %opt;
+GetOptionsFromArray([qw(--size 3 -v name)], \%opt, 'size=i', 'v');
+print "options: size $opt{size}, v $opt{v}\n";
+print "2026-12-12 12:00 UTC is ", timegm(0, 0, 12, 12, 11, 2026), "\n";
+open my $out, '>', '/frankdev/tmp/perl.txt' or die "can't write: $!";
+print $out "line $_\n" for 1 .. 3;
+close $out;
+open my $in, '<', '/frankdev/tmp/perl.txt' or die "can't read: $!";
+my @lines = <$in>;
+close $in;
+printf "read back %d lines, the last: %s", scalar @lines, $lines[-1];
+unlink '/frankdev/tmp/perl.txt';
+$Text::Wrap::columns = 40;
+print wrap('', '  ', "Text::Wrap folds this sentence at forty columns, as a mail program would.") . "\n";

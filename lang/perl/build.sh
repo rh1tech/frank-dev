@@ -29,8 +29,8 @@ for s in av builtin caretx class deb doio doop dquote dump globals gv hv keyword
          regcomp_invlist regcomp_study regcomp_trie regexec run scope sv taint time64 toke utf8 util; do
     SRC="$SRC $P/$s.c"
 done
-tools/fkcc ${PERL_OPT:--O2} -o "$OUT" -I"$B" -I"$P" -Ilang/perl/compat \
-    $SRC "$B/opmini.c" "$B/perlmini.c" "$B/universalmini.c" lang/perl/perl_frank.c lang/perl/posix_frank.c lang/perl/fk_perl.c \
+tools/fkcc ${PERL_OPT:--O2} -o "$OUT" -I"$B" -I"$P" -Ilang/common/posix/include \
+    $SRC "$B/opmini.c" "$B/perlmini.c" "$B/universalmini.c" lang/perl/perl_frank.c lang/common/posix/posix_frank.c lang/perl/fk_perl.c \
     -- -DPERL_CORE -DNO_LOCALE -w
 # the library: Perl's own modules written in Perl (third_party/perl/lib), frank-dev's
 # (lang/perl/lib: List::Util, Scalar::Util and the stand-ins for the compiled ones) and FK.pm

@@ -1,0 +1,11 @@
+# made by tools/players.sh: board video flash-KB CPU PSRAM flash-MHz name|video
+M1 hdmi 4096 504 133 66 Murmulator 1 pinout, Pico 2 (M1P2)|HDMI (PIO)
+M1 vga 4096 504 133 66 Murmulator 1 pinout, Pico 2 (M1P2)|VGA
+M2 hdmi 16384 504 168 126 FRANK M2 (Murmulator 2.0 pinout)|HDMI
+M2 hdmi-pio 16384 504 168 126 FRANK M2 (Murmulator 2.0 pinout)|HDMI (PIO)
+M2 vga 16384 504 168 126 FRANK M2 (Murmulator 2.0 pinout)|VGA
+NA hdmi 16384 504 133 66 FRANK Next rev A (master)|HDMI
+Z0 hdmi 16384 504 133 126 Waveshare RP2350-PiZero|HDMI (PIO)
+FZ hdmi 16384 504 133 66 FRANK Z0|HDMI
+FN hdmi 16384 504 133 66 FRANK Nano|HDMI
+OL hdmi 16384 504 133 66 Olimex RP2350pc|HDMI

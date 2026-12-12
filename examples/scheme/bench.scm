@@ -1,0 +1,12 @@
+; The languages' benchmark: a sieve of 8190, ten times
+(define t (fk-time-us))
+(define count 0)
+(do ((r 0 (+ r 1))) ((= r 10))
+  (let ((flags (make-vector 8191 #f)))
+    (set! count 0)
+    (do ((i 2 (+ i 1))) ((= i 8191))
+      (unless (vector-ref flags i)
+        (set! count (+ count 1))
+        (do ((k (+ i i) (+ k i))) ((>= k 8191))
+          (vector-set! flags k #t))))))
+(format #t "primes: ~A, ~A ms~%" count (quotient (- (fk-time-us) t) 1000))

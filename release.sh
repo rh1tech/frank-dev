@@ -2,7 +2,7 @@
 # frank-dev — release images for every board: ./release.sh [A.BB]
 # Output: release/<board>[-pio|-vga]_frank-dev_A_BB.uf2 (console on the UART: the native USB is the host),
 #         release/players/ (the players for Make firmware's other boards: copy to the card's /frankdev/players),
-#         release/card/ (the languages and their examples: the card's /frankdev),
+#         release/card/ (the card's files, as tools/sdcard.sh makes them: copy to its root),
 #         release/licences/ (THIRD-PARTY.md and the licence texts it names)
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
@@ -25,12 +25,8 @@ tools/players.sh >/dev/null
 mkdir -p release/players
 cp build-players/out/* release/players/
 echo "release/players/"
-# the languages: what goes into the card's /frankdev/lang, and their examples (tools/langs.sh)
-tools/langs.sh >/dev/null
-rm -rf release/card
-mkdir -p release/card/frankdev
-cp -R build-lang/card/lang release/card/frankdev/
-for d in bbcbasic python js lisp pascal forth wren asm java perl; do cp -R examples/$d release/card/frankdev/; done
+# the card: the languages, the examples, the games built here (tools/sdcard.sh, as sdcard/)
+tools/sdcard.sh release/card >/dev/null
 echo "release/card/ (copy to the card's root)"
 # the licences of what the firmware is made of (THIRD-PARTY.md), beside the images
 L=release/licences; mkdir -p "$L"
@@ -57,6 +53,9 @@ cp third_party/wren/LICENSE "$L/Wren-MIT.txt"
 cp third_party/minijvm/LICENSE "$L/miniJVM.txt"
 cp third_party/perl/Artistic "$L/Perl-Artistic.txt"
 cp third_party/perl/Copying "$L/Perl-GPL-1.0.txt"
+cp third_party/jimtcl/LICENSE "$L/JimTcl-BSD-2.txt"
+cp third_party/berry/LICENSE "$L/Berry-MIT.txt"
+cp third_party/s7/LICENSE "$L/s7-0BSD.txt"
 cp third_party/minijvm/java/LICENSE "$L/miniJVM-classes-GPL-2.0.txt"
 cp third_party/minijvm/java/CLASSPATH_EXCEPTION "$L/miniJVM-classes-Classpath-exception.txt"
 echo "$L/"
