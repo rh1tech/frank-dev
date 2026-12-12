@@ -1,6 +1,6 @@
 /*
- * frank-dev — a C workstation for the FRANK boards: a commander, an IDE and an
- * on-board C compiler.
+ * frank-dev — a programming workstation for the FRANK boards: a commander, an
+ * IDE, C compilers on the board, Lua, and the languages on the card.
  *
  * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
  * SPDX-License-Identifier: GPL-3.0-or-later

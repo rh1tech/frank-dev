@@ -857,7 +857,7 @@ static void banner(void) {
     term_attr(0x0F);
     term_puts("frank-dev " FW_VERSION);
     term_attr(0x07);
-    term_puts("  a C workstation for the FRANK boards\nType HELP for the commands, F1 for the keys.\n");
+    term_puts("  a programming workstation for the FRANK boards\nType HELP for the commands, F1 for the keys.\n");
     term_where(&user_cx, &user_cy);
     save_user();
 }

@@ -1,4 +1,4 @@
-# frank-dev — a C workstation: commander, IDE and on-board TinyCC
+# frank-dev — a programming workstation: commander, IDE, on-board TinyCC and the languages on the card
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # ./build.sh BOARD   (BOARD: M2; FRANK_SDK may point at another frank-sdk)

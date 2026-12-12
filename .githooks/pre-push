@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# frank-dev — a C workstation: commander, IDE and on-board TinyCC
+# frank-dev — a programming workstation: commander, IDE, on-board TinyCC and the languages on the card
 #
 # Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
 # https://github.com/rh1tech/frank-dev
