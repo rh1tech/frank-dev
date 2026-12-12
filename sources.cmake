@@ -46,6 +46,7 @@ set(FRANK_DEV_SOURCES
     src/net/net_api.c
     src/lua/lua_run.c
     src/lua/lfk.c
+    src/lang/lang.c
 )
 
 # the decoders and libraries (third_party/media, cjson, regex: public domain, MIT), small rather than fast

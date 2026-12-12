@@ -9,6 +9,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include "lang/lang.h"
+
 #define ST_NORMAL 0
 #define ST_COMMENT 1     /* inside C's block comment, or Lua's --[[ ]] */
 #define ST_LSTRING 2     /* inside Lua's long string [[ ]] */
@@ -30,6 +32,8 @@ hl_lang_t hl_lang_of(const char *path) {
     if (!d) return LANG_NONE;
     if (!strcasecmp(d, ".c") || !strcasecmp(d, ".h")) return LANG_C;
     if (!strcasecmp(d, ".lua")) return LANG_LUA;
+    const lang_t *l = lang_by_path(path);
+    if (l) return (hl_lang_t)(LANG_EXT + lang_index(l));
     return LANG_NONE;
 }
 
@@ -160,7 +164,96 @@ static uint8_t hl_lua(const char *s, int len, uint8_t st, uint8_t *cls) {
     return st;
 }
 
+/* a language from languages.ini: its keywords, comments and quotes */
+static int starts(const char *s, int i, int len, const char *m) {
+    const int n = (int)strlen(m);
+    return i + n <= len && !strncmp(s + i, m, (size_t)n);
+}
+
+static uint8_t hl_ext(const lang_t *l, const char *s, int len, uint8_t st, uint8_t *cls) {
+    int i = 0;
+    mark(cls, 0, len, HL_TEXT);
+    while (i < len) {
+        if (st >= 1 && st <= 2 && l->bclose[st - 1]) {     /* inside block comment st-1 */
+            const char *e = l->bclose[st - 1];
+            const int a = i;
+            while (i < len && !starts(s, i, len, e)) i++;
+            if (i < len) i += (int)strlen(e), st = ST_NORMAL;
+            mark(cls, a, i, HL_COMMENT);
+            continue;
+        }
+        st = ST_NORMAL;
+        const char c = s[i];
+        int blk = -1;
+        for (int k = 0; k < 2 && blk < 0; k++)
+            if (l->bopen[k] && starts(s, i, len, l->bopen[k])) blk = k;
+        if (blk >= 0) {
+            const int n = (int)strlen(l->bopen[blk]);
+            mark(cls, i, i + n, HL_COMMENT);
+            i += n;
+            st = (uint8_t)(1 + blk);
+            continue;
+        }
+        int lc = 0;
+        for (int k = 0; k < 2 && !lc; k++) {
+            const char *m = l->line[k];
+            const int n = m ? (int)strlen(m) : 0;
+            if (!n || i + n > len) continue;
+            if (is_id(m[0])) {      /* a word (REM): only as a word, in any case where case is blind */
+                if ((l->nocase ? strncasecmp(s + i, m, (size_t)n) : strncmp(s + i, m, (size_t)n)) ||
+                    (i > 0 && is_id(s[i - 1])) || (i + n < len && is_id(s[i + n])))
+                    continue;
+            } else if (strncmp(s + i, m, (size_t)n)) {
+                continue;
+            }
+            lc = 1;
+        }
+        if (lc) {
+            mark(cls, i, len, HL_COMMENT);
+            return ST_NORMAL;
+        }
+        if (l->quotes && strchr(l->quotes, c) && c) {
+            const int a = i++;
+            while (i < len && s[i] != c) i += s[i] == '\\' && c != '\'' ? 2 : 1;
+            if (i < len) i++;
+            if (i > len) i = len;
+            mark(cls, a, i, HL_STRING);
+            continue;
+        }
+        if ((c >= '0' && c <= '9') && !(i > 0 && is_id(s[i - 1]))) {
+            const int a = i;
+            while (i < len && (is_id(s[i]) || s[i] == '.')) i++;
+            mark(cls, a, i, HL_NUMBER);
+            continue;
+        }
+        if (is_id(c)) {
+            const int a = i;
+            while (i < len && is_id(s[i])) i++;
+            const int n = i - a;
+            if (n >= 2 && (s[a] == 'f' || s[a] == 'F') && (s[a + 1] == 'k' || s[a + 1] == 'K') &&
+                (n == 2 || s[a + 2] == '_')) {             /* fk, fk_..., fk.gfx.line */
+                while (i < len && s[i] == '.' && i + 1 < len && is_id(s[i + 1]))
+                    for (i++; i < len && is_id(s[i]); i++) {}
+                mark(cls, a, i, HL_API);
+                continue;
+            }
+            for (int k = 0; k < l->nkw; k++)
+                if ((int)strlen(l->kw[k]) == n && (l->nocase ? !strncasecmp(l->kw[k], s + a, (size_t)n) : !strncmp(l->kw[k], s + a, (size_t)n))) {
+                    mark(cls, a, i, HL_KEYWORD);
+                    break;
+                }
+            continue;
+        }
+        i++;
+    }
+    return st;
+}
+
 uint8_t hl_line(hl_lang_t lang, const char *s, int len, uint8_t state, uint8_t *cls) {
+    if (lang >= LANG_EXT) {
+        const lang_t *l = lang_get(lang - LANG_EXT);
+        if (l) return hl_ext(l, s, len, state, cls);
+    }
     switch (lang) {
         case LANG_C: return hl_c(s, len, state, cls);
         case LANG_LUA: return hl_lua(s, len, state, cls);

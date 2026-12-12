@@ -5,6 +5,16 @@ Everything here runs on the board as it is: Enter on a file in the commander,
 compiled on the board by TinyCC in a fraction of a second; Lua scripts run in
 Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
 
+## The other languages (`/frankdev/<lang>`)
+
+`hello`, `gfx` (graphics through the board's API), `bench` (the sieve the
+languages are timed with) and `error` (an error the IDE goes to) for each:
+`bbcbasic/` (with `mandel`, `lines`, `sys`, `deep`, `sound`), `python/`,
+`js/`, `lisp/`, `pascal/` (`graph.pas`: the BGI), `forth/`, `wren/`, `asm/`,
+`java/` (`Stars`, `Bench`, `Oops`; their classes made on a PC by
+`java/build.sh`)
+([docs/languages.md](../docs/languages.md)).
+
 ## Games (`/frankdev/games`)
 
 | | |

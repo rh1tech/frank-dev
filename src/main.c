@@ -82,8 +82,7 @@ int main(void) {
 #if FRANKDEV_VIDEO_VGA
     welcome_line("Sound .. %s (VGA has none)", audio_output_name());
 #else
-    if (!strcmp(audio_output_name(), "HDMI only")) welcome_line("Sound .. HDMI only");
-    else welcome_line("Sound .. HDMI and %s", audio_output_name());
+    welcome_line("Sound .. %s", audio_output_name());
 #endif
     net_init();
     welcome_line("Network module (ESP-01) .. reset");

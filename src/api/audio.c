@@ -1,7 +1,7 @@
 /*
  * frank-dev — sound for programs: 16-bit stereo at the program's rate,
- * resampled to 44.1 kHz and played on HDMI and on the board's analog output
- * (frank_audio: the I2S DAC or PWM) at once.
+ * resampled to 44.1 kHz and played on the output chosen (the settings'
+ * [audio] output): the I2S DAC, PWM or HDMI (frank_audio).
  *
  * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -37,6 +37,11 @@
 
 #define OUT_RATE 44100u
 static int analog = -1;             /* frank_audio's output, -1: none */
+/* HDMI carries the sound: frank_audio chose it, so the video is HDMI, not DVI.
+ * (Since frank-sdk's HDMI drivers start in DVI, which has no sound, until
+ * frank_audio_init picks HDMI, a ring written otherwise is never emptied:
+ * room() went to 0 for good and every sound after it waited for ever.) */
+static bool hdmi_live;
 static bool driver_up, open_;
 static uint32_t step, phase;        /* input frames per output frame, 16.16 */
 static int gain = 256;              /* the volume, 8.8 */
@@ -44,14 +49,19 @@ static int gain = 256;              /* the volume, 8.8 */
 /* the output and the volume from the settings (sys/settings.h) */
 void audio_apply(void) {
     gain = cfg.volume * 256 / 100;
-    const frank_audio_out_t want = cfg.audio_out == 3 ? FRANK_AUDIO_AUTO : (frank_audio_out_t)cfg.audio_out;
+    /* cfg's numbers are frank-sdk's: auto, I2S, PWM, HDMI (only HDMI carries HDMI sound) */
+    const frank_audio_out_t want = (frank_audio_out_t)(cfg.audio_out & 3);
     const int got = driver_up ? frank_audio_switch(want, OUT_RATE) : frank_audio_init(want, OUT_RATE);
     driver_up = true;
-    analog = got;
+    analog = got == FRANK_AUDIO_HDMI ? -1 : got;
 #if HDMI_AUDIO
-    if (analog == FRANK_AUDIO_HDMI || cfg.audio_out == 3) analog = -1;   /* HDMI is written anyway */
+#ifdef FRANK_HOST
+    hdmi_live = got == FRANK_AUDIO_HDMI;
 #else
-    if (analog == FRANK_AUDIO_HDMI) analog = -1;                         /* (VGA: the analog output whatever the settings say) */
+    hdmi_live = got == FRANK_AUDIO_HDMI && !frank_video_dvi_forced();
+#endif
+#else
+    hdmi_live = false;
 #endif
 }
 
@@ -59,7 +69,7 @@ void audio_init(void) { audio_apply(); }
 
 /* the output as people write it: "I2S", "PWM", "PCM5122" (the driver says "i2s") */
 const char *audio_output_name(void) {
-    if (analog < 0) return HDMI_AUDIO ? "HDMI only" : "none";
+    if (analog < 0) return hdmi_live ? "HDMI" : "none";
     const char *n = frank_audio_name();
     if (!strcmp(n, "i2s")) return "I2S";
     if (!strcmp(n, "pwm")) return "PWM";
@@ -68,16 +78,17 @@ const char *audio_output_name(void) {
     return n;
 }
 
+/* what the outputs take now; with none, what is written is let go */
 static unsigned room(void) {
-#if !HDMI_AUDIO
-    return analog >= 0 ? frank_audio_free() : 0;
+    unsigned r = ~0u;
+#if HDMI_AUDIO
+    if (hdmi_live) r = frank_hdmi_audio_free();
 #endif
-    unsigned r = frank_hdmi_audio_free();
     if (analog >= 0) {
         const unsigned a = frank_audio_free();
         if (a < r) r = a;
     }
-    return r;
+    return r == ~0u ? 1024u : r;
 }
 
 static int16_t scale(int16_t v) { return (int16_t)((v * gain) >> 8); }
@@ -237,7 +248,7 @@ void __not_in_flash_func(audio_drain)(void) {
                 rr = rr < -32768 ? -32768 : rr > 32767 ? 32767 : rr;
                 mixed[i] = (uint16_t)l | (uint32_t)(uint16_t)rr << 16;
             }
-            if (HDMI_AUDIO) frank_hdmi_audio_write(mixed, k);
+            if (HDMI_AUDIO && hdmi_live) frank_hdmi_audio_write(mixed, k);
             if (analog >= 0) frank_audio_write(mixed, k);
             r -= k;
         }
@@ -247,7 +258,7 @@ void __not_in_flash_func(audio_drain)(void) {
     if (n > r) n = r;
     while (n) {
         const unsigned at = t & (PEND - 1), k = n < PEND - at ? n : PEND - at;
-        if (HDMI_AUDIO) frank_hdmi_audio_write(&pend[at], k);
+        if (HDMI_AUDIO && hdmi_live) frank_hdmi_audio_write(&pend[at], k);
         if (analog >= 0) frank_audio_write(&pend[at], k);
         t += k, n -= k;
     }

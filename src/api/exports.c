@@ -19,6 +19,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
+
+void *memrchr(const void *s, int c, size_t n);   /* newlib's, a GNU name */
+#ifdef FRANK_HOST
+#define MEMRCHR                                       /* (not in macOS's C library) */
+#else
+#define MEMRCHR F(memrchr)
+#endif
 
 #include "prog.h"
 
@@ -44,7 +52,7 @@ TABLES(T)
     AEABI(__aeabi_memset) AEABI(__aeabi_ldivmod) AEABI(__aeabi_uldivmod) AEABI(__aeabi_idivmod)     \
     AEABI(__aeabi_uidivmod) AEABI(__aeabi_idiv) AEABI(__aeabi_uidiv) AEABI(__aeabi_dadd)            \
     AEABI(__aeabi_dsub) AEABI(__aeabi_dmul) AEABI(__aeabi_ddiv) AEABI(__aeabi_dcmpeq)               \
-    AEABI(__aeabi_dcmplt) AEABI(__aeabi_dcmple) AEABI(__aeabi_dcmpgt) AEABI(__aeabi_dcmpge)         \
+    AEABI(__aeabi_dcmplt) AEABI(__aeabi_dcmpun) AEABI(__aeabi_dcmple) AEABI(__aeabi_dcmpgt) AEABI(__aeabi_dcmpge)         \
     AEABI(__aeabi_i2d) AEABI(__aeabi_ui2d) AEABI(__aeabi_d2iz) AEABI(__aeabi_d2uiz) AEABI(__aeabi_f2d) \
     AEABI(__aeabi_d2f) AEABI(__aeabi_l2f) AEABI(__aeabi_l2d) AEABI(__aeabi_f2lz) AEABI(__aeabi_d2lz) \
     AEABI(__aeabi_lasr) AEABI(__aeabi_llsr) AEABI(__aeabi_llsl) AEABI(__aeabi_ul2f)                 \
@@ -78,6 +86,17 @@ static const sym_t lib[] = {
     F(ldexp) F(frexp) F(modf) F(fmin) F(fmax)
     F(sinf) F(cosf) F(tanf) F(asinf) F(acosf) F(atanf) F(atan2f) F(expf) F(logf) F(log10f) F(powf)
     F(sqrtf) F(fabsf) F(floorf) F(ceilf) F(roundf) F(truncf) F(fmodf) F(hypotf)
+    /* more of it, for the interpreters on the card (src/lang) */
+    F(expm1) F(log1p) F(asinh) F(acosh) F(atanh) F(copysign) F(nextafter) F(rint) F(nearbyint) F(lround)
+    F(lrint) F(llround) F(llrint) F(remainder) F(scalbn) F(fdim) F(fma)
+    F(ilogb) F(logb)
+    F(exp2f) F(log2f) F(sinhf) F(coshf) F(tanhf) F(cbrtf) F(copysignf) F(ldexpf) F(frexpf) F(modff)
+    F(fminf) F(fmaxf) F(rintf) F(lroundf) F(nextafterf)
+    /* time as the C library has it: time() is the board's clock, in its own (local) time */
+    F(gmtime) F(localtime) F(gmtime_r) F(localtime_r) F(mktime) F(strftime) F(difftime) F(asctime) F(ctime)
+    /* more string and conversions */
+    F(strnlen) F(strerror) F(strtok_r) F(strcoll) F(strxfrm) MEMRCHR F(strsep) F(strlcpy) F(strlcat)
+    F(div) F(ldiv) F(lldiv) F(rand_r)
 #define AEABI(n) F(n)
     AEABI_LIST
 #undef AEABI

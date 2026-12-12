@@ -1,0 +1,11 @@
+; Graphics: uLisp's own (draw-line, fill-circle...) on the 320x240 picture
+(defun rgb (r g b) (logior (ash (logand r #xf8) 8) (ash (logand g #xfc) 3) (ash b -3)))
+(fill-screen (rgb 0 0 64))
+(dotimes (i 36)
+  (let ((a (* i 0.1745)))
+    (draw-line 160 120 (+ 160 (round (* 110 (cos a)))) (+ 120 (round (* 110 (sin a))))
+               (rgb (* i 7) 255 (- 255 (* i 7))))))
+(fill-circle 160 120 30 (rgb 255 200 0))
+(draw-rect 10 10 300 220 (rgb 255 255 255))
+(set-cursor 20 20)
+(with-gfx (s) (princ "uLisp + tft on frank-dev" s))

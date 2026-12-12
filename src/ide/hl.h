@@ -13,7 +13,8 @@ typedef enum {
     HL_TEXT, HL_KEYWORD, HL_TYPE, HL_PREPROC, HL_COMMENT, HL_STRING, HL_NUMBER, HL_API, HL_COUNT
 } hl_class_t;
 
-typedef enum { LANG_NONE, LANG_C, LANG_LUA } hl_lang_t;
+/* LANG_EXT + n: the n-th language of languages.ini (lang/lang.h) */
+typedef enum { LANG_NONE, LANG_C, LANG_LUA, LANG_EXT = 16 } hl_lang_t;
 
 hl_lang_t hl_lang_of(const char *path);
 /* classes into cls[0..len) (one per byte); returns the state at the line's end */

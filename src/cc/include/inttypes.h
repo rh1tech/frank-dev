@@ -2,6 +2,9 @@
 #ifndef _INTTYPES_H
 #define _INTTYPES_H
 #include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 #define PRId8 "d"
 #define PRIi8 "i"
 #define PRIu8 "u"
@@ -22,4 +25,7 @@
 #define PRIX64 "llX"
 #define strtoimax(s, e, b) strtoll(s, e, b)
 #define strtoumax(s, e, b) strtoull(s, e, b)
+#ifdef __cplusplus
+}
+#endif
 #endif

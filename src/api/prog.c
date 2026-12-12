@@ -692,6 +692,31 @@ static int p_access(const char *path, int mode) {
     (void)mode;
     return p_stat(path, NULL);
 }
+/* the run's current directory (relative names are from it) */
+static int p_chdir(const char *path) {
+    char full[FSX_PATH];
+    fsx_join(prog_cwd, path, full);
+    if (!fsx_is_dir(full)) {
+        p_errno = 2;
+        return -1;
+    }
+    strcpy(prog_cwd, full);
+    return 0;
+}
+static char *p_getcwd(char *buf, size_t n) {
+    if (!buf || strlen(prog_cwd) >= n) return NULL;
+    strcpy(buf, prog_cwd);
+    return buf;
+}
+static int p_isatty(int fd) { return fd >= 0 && fd <= 2; }
+/* no environment: a few names programs look for */
+static char *p_getenv(const char *name) {
+    if (!name) return NULL;
+    if (!strcmp(name, "HOME")) return "/";
+    if (!strcmp(name, "TMPDIR") || !strcmp(name, "TMP") || !strcmp(name, "TEMP")) return "/frankdev/tmp";
+    return NULL;
+}
+static int p_system(const char *cmd) { return cmd ? -1 : 0; }
 static void fk_sleep_ms(unsigned ms);
 static unsigned p_sleep(unsigned s) {
     fk_sleep_ms(s * 1000);
@@ -744,6 +769,20 @@ static long long p_time(long long *t) {
     return v;
 }
 static unsigned long p_clock(void) { return to_ms_since_boot(get_absolute_time()); }
+/* the clock's seconds, and microseconds counted from when they last changed */
+static int p_gettimeofday(long long *tv, void *tz) {
+    (void)tz;
+    static long long last_s;
+    static uint64_t last_us;
+    const long long s = p_time(NULL);
+    const uint64_t now = time_us_64();
+    if (s != last_s) last_s = s, last_us = now;
+    if (tv) {
+        tv[0] = s < 0 ? (long long)(now / 1000000) : s;
+        ((long *)tv)[2] = s < 0 ? (long)(now % 1000000) : (long)((now - last_us) % 1000000);
+    }
+    return 0;
+}
 
 /* ---- the fk API (the first part: text, keys, time) ---- */
 
@@ -752,6 +791,19 @@ static void fk_yield(void) {
     thread_yield();
 }
 static int fk_break_requested(void) { return kbd_break(); }
+
+/* where a script failed, from an interpreter (src/lang): "file:line: text",
+ * as the IDE's Messages pane reads TinyCC's and Lua's */
+static char error_at[200];
+static void fk_error_at(const char *file, int line, const char *msg) {
+    if (line > 0) snprintf(error_at, sizeof error_at, "%s:%d: %s", file ? file : "?", line, msg ? msg : "error");
+    else snprintf(error_at, sizeof error_at, "%s", msg ? msg : "error");
+}
+const char *prog_error_at(void) { return error_at; }
+void prog_error_clear(void) { error_at[0] = 0; }
+/* any of the firmware's functions for programs, by name (BBC BASIC's SYS) */
+static void *fk_sym(const char *name) { return name ? exports_lookup(name) : NULL; }
+
 static unsigned long long fk_time_us(void) { return time_us_64(); }
 static void fk_sleep_ms(unsigned ms) {
     const uint64_t end = time_us_64() + (uint64_t)ms * 1000;
@@ -792,6 +844,21 @@ static void fk_text_attr(int attr) { term_attr((uint8_t)attr); }
 static void fk_text_goto(int x, int y) {
     term_window(0, 0, vid_cols(), vid_rows());
     term_goto(x, y);
+}
+/* a window printf writes, wraps and scrolls in (Turbo Pascal's Window);
+ * w or h 0: the whole screen. The cursor goes to its corner. */
+static void fk_text_window(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) term_window(0, 0, vid_cols(), vid_rows());
+    else term_window(x, y, w, h);
+}
+/* the cursor inside the window (fk_text_goto takes the whole screen back) */
+static void fk_text_at(int x, int y) { term_goto(x, y); }
+/* where printf writes next, inside the window (Turbo Pascal's WhereX, WhereY) */
+static void fk_text_where(int *x, int *y) {
+    int cx, cy;
+    term_where(&cx, &cy);
+    if (x) *x = cx;
+    if (y) *y = cy;
 }
 static void fk_text_clear(int attr) {
     term_window(0, 0, vid_cols(), vid_rows());
@@ -882,16 +949,18 @@ static void fk_longjmp(void) {}
     X("fseek", p_fseek) X("ftell", p_ftell) X("rewind", p_rewind) X("feof", p_feof) X("ferror", p_ferror) \
     X("fflush", p_fflush) X("remove", p_remove) X("rename", p_rename)                                   \
     X("errno", &p_errno) X("unlink", p_unlink) X("rmdir", p_rmdir) X("access", p_access) X("sleep", p_sleep)    \
+    X("chdir", p_chdir) X("getcwd", p_getcwd) X("isatty", p_isatty) X("getenv", p_getenv) X("system", p_system) \
     X("usleep", p_usleep) X("stat", p_stat) X("mkdir", p_mkdir) X("opendir", p_opendir) X("readdir", p_readdir) X("closedir", p_closedir)                                   \
     X("__fk_stdin", &__fk_stdin) X("__fk_stdout", &__fk_stdout) X("__fk_stderr", &__fk_stderr)          \
     X("malloc", p_malloc) X("calloc", p_calloc) X("realloc", p_realloc) X("free", p_free)               \
     X("setjmp", fk_setjmp) X("longjmp", fk_longjmp) X("strdup", p_strdup) X("exit", p_exit) X("abort", p_abort) X("__fk_assert_fail", p_assert_fail)    \
-    X("time", p_time) X("clock", p_clock)                                                              \
+    X("time", p_time) X("clock", p_clock) X("gettimeofday", p_gettimeofday)                                                              \
     X("fk_yield", fk_yield) X("fk_break_requested", fk_break_requested) X("fk_time_us", fk_time_us)      \
+    X("fk_error_at", fk_error_at) X("fk_sym", fk_sym)                                                   \
     X("fk_sleep_ms", fk_sleep_ms) X("fk_key_get", fk_key_get) X("fk_key_wait", fk_key_wait)             \
     X("fk_text_cols", fk_text_cols) X("fk_text_rows", fk_text_rows) X("fk_text_put", fk_text_put)       \
     X("fk_text_puts", fk_text_puts) X("fk_text_fill", fk_text_fill) X("fk_text_attr", fk_text_attr)     \
-    X("fk_text_goto", fk_text_goto) X("fk_text_clear", fk_text_clear) X("fk_text_cursor", fk_text_cursor) \
+    X("fk_text_goto", fk_text_goto) X("fk_text_where", fk_text_where) X("fk_text_window", fk_text_window) X("fk_text_at", fk_text_at) X("fk_text_clear", fk_text_clear) X("fk_text_cursor", fk_text_cursor) \
     X("fk_color", fk_color) X("fk_key_event", fk_key_event)                \
     X("fk_gfx_palette", fk_gfx_palette) X("fk_gfx_vsync", fk_gfx_vsync) X("fk_frame_count", fk_frame_count)
 

@@ -5,6 +5,9 @@
  * gcc 2.95 (the gcc command, __GCC295__): its own built-in for the first one. */
 #ifndef _STDARG_H
 #define _STDARG_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 #if defined(__GCC295__)
 typedef char *va_list;
 #define va_start(ap, last) (ap = (va_list)__builtin_next_arg(last))
@@ -28,4 +31,7 @@ typedef char *va_list;
 #define va_end(ap) ((void)0)
 #endif
 typedef va_list __gnuc_va_list;
+#ifdef __cplusplus
+}
+#endif
 #endif

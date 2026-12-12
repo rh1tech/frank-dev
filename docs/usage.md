@@ -55,6 +55,7 @@ The command line takes these, as do scripts of the console:
 | `gcc ...` | gcc 2.95.3 ([programming.md](programming.md)) |
 | `uf2 file [-o x.uf2] [-b board] [-c cpu] [-p psram] [-f flash]` | a C source, a project, an object or a Lua script as a firmware of its own, for this board or another (`uf2 -l` lists them; [below](#a-program-as-a-firmware)) |
 | `lua [file]` | Lua: a script, or a prompt (`=expr` prints, Ctrl+Z leaves) |
+| `lang` | the languages on the card ([languages.md](languages.md)); `python [file]`, `basic [file]`... runs one |
 | `net [scan \| join SSID PASSWORD \| off \| dns HOST \| get URL [FILE]]` | the network |
 | `font [vga \| terminus]` | the screen's font |
 | `mode 640 \| 800` | the resolution |
@@ -89,7 +90,7 @@ host, so no `D:` there.
 
 F4 in the commander, or `edit file.c`, opens the IDE in the manner of Turbo
 Pascal: a menu bar (F10 or Alt+letter) and up to nine files in overlapping
-windows, with C and Lua highlighting.
+windows, with C and Lua highlighting (and the other languages', from `languages.ini`).
 
 | Key | |
 |---|---|
@@ -132,6 +133,15 @@ window is open. gcc has response files of its own (`gcc @doom.gcc`).
 the line), or `lua` alone for a prompt. Lua 5.4, unmodified; `io`, `os` and
 `print` are the board's (files on the card, the RTC, the screen), and `fk` is
 the API ([api.md](api.md)). Ctrl+C stops any loop.
+
+## Other languages
+
+BBC BASIC, MicroPython, QuickJS, uLisp, Turbo Pascal, pForth, Wren, Java and
+Thumb assembly run from the card, as `run file`, Enter on it, Ctrl+F9 in the
+IDE, or their commands (`basic`, `python`, `js`, `lisp`, `pascal`, `forth`,
+`wren`, `java`, `asm`; alone: the prompt; Java's classes are compiled on a
+PC). `lang` lists them. [languages.md](languages.md) has each one, and how to
+add another.
 
 ## The network
 

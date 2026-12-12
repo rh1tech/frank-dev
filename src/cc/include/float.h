@@ -2,6 +2,9 @@
  * IEEE double, in software) */
 #ifndef _FLOAT_H
 #define _FLOAT_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 #define FLT_RADIX 2
 #define FLT_MANT_DIG 24
 #define FLT_DIG 6
@@ -18,4 +21,7 @@
 #define LDBL_EPSILON DBL_EPSILON
 #define LDBL_MIN DBL_MIN
 #define LDBL_MAX DBL_MAX
+#ifdef __cplusplus
+}
+#endif
 #endif

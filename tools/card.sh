@@ -6,7 +6,8 @@
 # /frankdev/examples, the ZX Spectrum's sources to /frankdev/zx, DOOM's and
 # Prince of Persia's to /frankdev/src (gcc @doom.gcc, gcc @prince.gcc there),
 # gcc 2.95.3's cc1 to /frankdev/gcc; the players for other boards (tools/players.sh)
-# to /frankdev/players.
+# to /frankdev/players; the languages (tools/langs.sh) to /frankdev/lang and their
+# examples (examples/python...) to /frankdev/python...
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
 cd "$(dirname "$0")/.."
@@ -34,6 +35,17 @@ if command -v arm-none-eabi-gcc >/dev/null; then
 fi
 "$PY" tools/uploaddir.py examples/doom /frankdev/src/doom "$PORT" --skip doom.elf | tail -1
 "$PY" tools/uploaddir.py examples/prince /frankdev/src/prince "$PORT" | tail -1
+# the languages (tools/langs.sh: the interpreters and /frankdev/lang), and each one's examples
+if command -v arm-none-eabi-gcc >/dev/null; then
+    tools/langs.sh >/dev/null 2>&1 && "$PY" tools/uploaddir.py build-lang/card/lang /frankdev/lang "$PORT" | tail -1
+fi
+for d in bbcbasic python js lisp pascal forth wren asm java; do
+    "$PY" tools/uploaddir.py examples/$d /frankdev/$d "$PORT" | tail -1
+done
+T=$(mktemp -d)
+echo "temporary files of programs (TMPDIR)" > "$T/README.txt"
+put "$T/README.txt" /frankdev/tmp/README.txt
+rm -rf "$T"
 # the players for other boards (Make firmware's choice of board), when tools/players.sh has made them
 [ -f build-players/out/players.txt ] && "$PY" tools/uploaddir.py build-players/out /frankdev/players "$PORT" | tail -1
 exit 0

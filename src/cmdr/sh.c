@@ -18,6 +18,7 @@
 #include "cc/gcc295.h"
 #include "app/app.h"
 #include "media/media.h"
+#include "lang/lang.h"
 #include "lua/lua_run.h"
 #include "net/net.h"
 #include "player/uf2.h"
@@ -82,6 +83,7 @@ static void c_help(int argc, char **argv, char *cwd) {
               "gcc [-O2] [-c] [-o x.elf] file...  gcc 2.95.3: .c, .s, .o into a program (run x.elf)\n"
               "uf2 file [-o x.uf2]  a .c, .rsp, .elf, .lua as a firmware of its own (run x.uf2)\n"
               "lua [file]        Lua: a script, or a prompt edit [file]       the IDE\n"
+              "lang              the other languages on the card (python, basic...): NAME [file]\n"
               "net [scan|join|off|dns|get]  the network (net join SSID PASSWORD, net get URL [file])\n"
               "font [vga|terminus]  the screen's font\n"
               "play [file|pause|go|stop]  music in the background: MP3, FLAC, WAV, MOD\n"
@@ -357,12 +359,48 @@ static void c_run(int argc, char **argv, char *cwd) {
         const int r = cc_run_project(dir, path, argc - 2, argv + 2);
         return after_run("exit", r, time_us_32() - t0);
     }
+    const lang_t *lg = lang_by_path(argv[1]);
+    if (lg && (!d || (strcasecmp(d, ".c") && strcasecmp(d, ".elf") && strcasecmp(d, ".o")))) {
+        argv[1] = path;                         /* a language on the card (lang/lang.h) */
+        const uint32_t t0 = time_us_32();
+        const int r = lang_run(lg, cwd, argc - 1, argv + 1);
+        return after_run("exit", r, time_us_32() - t0);
+    }
     if (!d || (strcasecmp(d, ".c") && strcasecmp(d, ".elf") && strcasecmp(d, ".o")))
         return term_printf("%s: run takes a C source (.c), a project (.rsp), a Lua script (.lua), an object (.elf, .o), a PicoMite program (.app) or a firmware (.uf2)\n", argv[1]);
     argv[1] = path;
     const uint32_t t0 = time_us_32();
     const int r = cc_run(cwd, argc - 1, argv + 1);
     after_run("exit", r, time_us_32() - t0);
+}
+
+/* "lang": the languages on the card; "python [file]": one of them */
+static void c_lang(void) {
+    const int n = lang_count();
+    if (!n) return term_puts("No languages: " LANG_INI " is not on the card (tools/card.sh)\n");
+    for (int i = 0; i < n; i++) {
+        const lang_t *l = lang_get(i);
+        char elf[FSX_PATH];
+        if (l->elf && l->elf[0] != '/') fsx_join(LANG_DIR, l->elf, elf);
+        else snprintf(elf, sizeof elf, "%s", l->elf ? l->elf : "");
+        /* (build = gcc has no interpreter: the firmware's gcc) */
+        const bool here = l->gcc || fsx_exists(elf);
+        term_printf("%-10s %-28s %-14s%s\n", l->id, l->name, l->ext, here ? "" : "  (not on the card)");
+    }
+}
+
+static void c_lang_run(const lang_t *l, int argc, char **argv, char *cwd) {
+    if (argc > 1) {
+        char path[FSX_PATH];
+        fsx_join(cwd, argv[1], path);
+        if (!fsx_exists(path)) return err("No such file", path, FR_NO_FILE);
+        argv[1] = path;
+    } else if (!l->repl) {
+        return term_printf("%s FILE [args]: %s\n", l->id, l->name);
+    }
+    const uint32_t t0 = time_us_32();
+    const int r = lang_run(l, cwd, argc - 1, argv + 1);
+    after_run(l->id, r, time_us_32() - t0);
 }
 
 static void c_tcc(int argc, char **argv, char *cwd) {
@@ -598,6 +636,7 @@ void sh_exec(const char *line, char *cwd) {
     else if (!strcmp(c, "view")) c_view(argc, argv, cwd);
     else if (!strcmp(c, "play")) c_play(argc, argv, cwd);
     else if (!strcmp(c, "run")) c_run(argc, argv, cwd);
+    else if (!strcmp(c, "lang")) c_lang();
     else if (!strcmp(c, "tcc")) c_tcc(argc, argv, cwd);
     else if (!strcmp(c, "gcc")) c_gcc(argc, argv, cwd);
     else if (!strcmp(c, "uf2")) c_uf2(argc, argv, cwd);
@@ -627,6 +666,7 @@ void sh_exec(const char *line, char *cwd) {
         term_putc('\n');
     } else if (!strcmp(c, "restart") || !strcmp(c, "reboot")) frank_reboot_clean(false);
     else if (!strcmp(c, "bootsel")) frank_reboot_clean(true);
+    else if (lang_by_cmd(c)) c_lang_run(lang_by_cmd(c), argc, argv, cwd);
     else {
         /* a program by its name: name.c, name.elf in the directory */
         char p[FSX_PATH];

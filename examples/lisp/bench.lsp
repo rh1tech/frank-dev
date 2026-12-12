@@ -1,0 +1,11 @@
+; The languages' benchmark: a sieve of 8190, ten times
+(defun sieve ()
+  (let ((flags (make-array 8191 :initial-element 0)) (count 0))
+    (dotimes (i 8191)
+      (when (and (> i 1) (zerop (aref flags i)))
+        (incf count)
+        (do ((k (* 2 i) (+ k i))) ((> k 8190)) (setf (aref flags k) 1))))
+    count))
+(let ((start (millis)) (n 0))
+  (dotimes (r 10) (setq n (sieve)))
+  (format t "primes: ~a, ~a ms~%" n (- (millis) start)))

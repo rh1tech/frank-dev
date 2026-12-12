@@ -34,6 +34,7 @@
 #include "ui/setup.h"
 #include "ui/ui.h"
 #include "media/media.h"
+#include "lang/lang.h"
 #include "util/text.h"
 #include "video/vid.h"
 
@@ -80,7 +81,7 @@ static bool is_exec(const char *name) {
     const char *d = strrchr(name, '.');
     if (!d) return false;
     return !strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".lua") || !strcasecmp(d, ".h") ||
-           !strcasecmp(d, ".rsp") || !strcasecmp(d, ".uf2") || !strcasecmp(d, ".app");
+           !strcasecmp(d, ".rsp") || !strcasecmp(d, ".uf2") || !strcasecmp(d, ".app") || lang_by_path(name);
 }
 
 static fsx_entry_t *cur_entry(panel_t *p) { return p->l.n ? &p->l.e[p->cur] : NULL; }
@@ -611,8 +612,7 @@ static void pulldown(void) {
             audio_apply();
             config_save();
             char m[64];
-            snprintf(m, sizeof m, "Sound goes to HDMI and %s", audio_output_name());
-            if (o == 3) snprintf(m, sizeof m, "Sound goes to HDMI only");
+            snprintf(m, sizeof m, "Sound goes to %s", audio_output_name());
             ui_msg(&UI_DIALOG, "Audio", m, "OK");
         }
     } else if (s == 11) {
@@ -828,7 +828,7 @@ static void open_current(void) {
         return;
     }
     if (d && (!strcasecmp(d, ".c") || !strcasecmp(d, ".elf") || !strcasecmp(d, ".rsp") || !strcasecmp(d, ".lua") ||
-              !strcasecmp(d, ".app"))) {
+              !strcasecmp(d, ".app") || lang_by_path(e->name))) {
         char line[FSX_PATH + 8];
         snprintf(line, sizeof line, "run %s", e->name);
         run_command(line);

@@ -1,0 +1,15 @@
+REM Lines and circles: BBC graphics in MODE 16 (640x480, 16 colours)
+MODE 16
+ORIGIN 640, 480
+FOR I% = 0 TO 359 STEP 3
+  GCOL 1 + I% MOD 15
+  MOVE 0, 0
+  DRAW 450 * COS(RAD(I%)), 450 * SIN(RAD(I%))
+NEXT
+FOR R% = 20 TO 440 STEP 30
+  GCOL R% MOD 15 + 1
+  CIRCLE 0, 0, R%
+NEXT
+GCOL 14 : CIRCLE FILL 0, 0, 60
+VDU 5 : MOVE -150, -400 : GCOL 15 : PRINT "Press a key"
+A$ = GET$

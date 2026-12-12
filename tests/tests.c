@@ -22,6 +22,21 @@
 #include "ide/hl.h"
 #include "sys/settings.h"
 #include "util/text.h"
+#include "lang/lang.h"
+
+/* hl.c asks for the languages on the card (src/lang/lang.c): none in the tests */
+const lang_t *lang_by_path(const char *path) {
+    (void)path;
+    return NULL;
+}
+int lang_index(const lang_t *l) {
+    (void)l;
+    return -1;
+}
+const lang_t *lang_get(int i) {
+    (void)i;
+    return NULL;
+}
 
 /* what the units take from the firmware */
 void *frank_psram_malloc(size_t n) { return malloc(n); }

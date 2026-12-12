@@ -1,6 +1,9 @@
 /* frank-dev: <stdint.h> (ARM: int and long are 32 bits, long long 64). */
 #ifndef _STDINT_H
 #define _STDINT_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 typedef signed char int8_t;
 typedef unsigned char uint8_t;
 typedef short int16_t;
@@ -55,4 +58,7 @@ typedef unsigned long long uintmax_t;
 #define UINT16_C(c) c
 #define UINT32_C(c) c##U
 #define UINT64_C(c) c##ULL
+#ifdef __cplusplus
+}
+#endif
 #endif

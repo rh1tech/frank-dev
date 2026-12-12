@@ -21,3 +21,22 @@ The date from NTP's seconds uses Howard Hinnant's `days_from_civil`, backwards (
 gcc 2.95.3's compiler proper (`third_party/gcc-2.95.3`, GPL-2.0-or-later, `COPYING`) is not in the firmware: it runs
 as a program from the card. `./release.sh` puts this file and the licence texts beside the release images, in
 `release/licences/`.
+
+## The languages on the card
+
+Not in the firmware either: interpreters built as programs (`tools/langs.sh`) and kept in the card's
+`/frankdev/lang` ([docs/languages.md](docs/languages.md)). Each is its authors' work under its own licence;
+where frank-dev changed a file, the file says so at its top ("Altered for frank-dev").
+
+| Language | Part | Authors | Licence | Text |
+|---|---|---|---|---|
+| BBC BASIC | [BBCSDL](https://github.com/rtrussell/BBCSDL)'s interpreter, [PicoBB](https://github.com/Memotech-Bill/PicoBB)'s VDU drivers, low-stack interpreter and ARMv8-M assembler | R. T. Russell; Memotech-Bill | zlib | `third_party/bbcbasic/licence-*.txt` |
+| Python | [MicroPython](https://micropython.org) 1.30 (`py`, `shared`, `extmod`, `lib/re1.5`, `lib/uzlib`) | Damien P. George and contributors | MIT | `third_party/micropython/LICENSE` |
+| JavaScript | [QuickJS](https://bellard.org/quickjs/) 2026-06-04 | Fabrice Bellard, Charlie Gordon | MIT | `third_party/quickjs/LICENSE` |
+| Lisp | [uLisp](http://www.ulisp.com) ARM 4.9c | David Johnson-Davies | MIT | `third_party/ulisp/LICENSE` |
+| Pascal | [p2c](https://github.com/FranklinChen/p2c) 2.02.1 (the translator; its run time `p2clib.c`, `p2c.h` leaves programs free) | Dave Gillespie, Free Software Foundation | GPL-2.0-or-later | `third_party/p2c/COPYING` |
+| Forth | [pForth](https://github.com/philburk/pforth) | Phil Burk and contributors | 0BSD | `third_party/pforth/license.txt` |
+| Wren | [Wren](https://wren.io) 0.4 | Robert Nystrom and contributors | MIT | `third_party/wren/LICENSE` |
+| Java | [miniJVM](https://github.com/digitalgust/miniJVM) (the interpreter; `minijvm_rt.jar`, its class library) | Gust (digitalgust) and contributors | MIT; the class library GPL-2.0 with the Classpath exception, its licences in the jar's META-INF | `third_party/minijvm/LICENSE` |
+| (Pascal's BGI text) | MicroPython's PetMe128 8x8 font | Damien P. George | MIT | `third_party/micropython/LICENSE` |
+

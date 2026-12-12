@@ -15,6 +15,7 @@
 #include "fkas.h"
 
 #include <ctype.h>
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -632,7 +633,8 @@ static void data(as_t *a, int size, const char *p) {
     end_of_line(a, p);
 }
 
-static void ascii(as_t *a, const char *p) {
+/* .ascii; .asciz and .string put a 0 after each string */
+static void ascii(as_t *a, const char *p, bool z) {
     for (;;) {
         p = skip(p);
         if (*p != '"') {
@@ -677,6 +679,10 @@ static void ascii(as_t *a, const char *p) {
             return;
         }
         p++;
+        if (z) {
+            const uint8_t nul = 0;
+            emit(a, &nul, 1);
+        }
         if (!peek(&p, ',')) break;
     }
     end_of_line(a, p);
@@ -725,7 +731,8 @@ static void directive(as_t *a, const char *d, const char *p) {
     } else if (!strcmp(d, ".word") || !strcmp(d, ".long")) data(a, 4, p);
     else if (!strcmp(d, ".short") || !strcmp(d, ".hword")) data(a, 2, p);
     else if (!strcmp(d, ".byte")) data(a, 1, p);
-    else if (!strcmp(d, ".ascii")) ascii(a, p);
+    else if (!strcmp(d, ".ascii")) ascii(a, p, false);
+    else if (!strcmp(d, ".asciz") || !strcmp(d, ".string")) ascii(a, p, true);
     else if (!strcmp(d, ".space") || !strcmp(d, ".skip")) {
         int32_t n;
         if (!number(&p, &n) || n < 0) error(a, "bad .space");

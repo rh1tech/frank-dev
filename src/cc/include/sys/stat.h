@@ -1,6 +1,9 @@
 /* frank-dev: <sys/stat.h>, files on the card */
 #ifndef _SYS_STAT_H
 #define _SYS_STAT_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 struct stat {
     long st_size;
     int st_mode;            /* S_IFDIR or S_IFREG */
@@ -13,4 +16,11 @@ struct stat {
 #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
 int stat(const char *path, struct stat *st);   /* 0, or -1: no such file */
 int mkdir(const char *path, int mode);         /* the mode is ignored (FAT) */
+#define chmod(path, mode) ((void)(path), (void)(mode), 0)   /* FAT: no modes */
+#define S_IRWXU 0700
+#define S_IRUSR 0400
+#define S_IWUSR 0200
+#ifdef __cplusplus
+}
+#endif
 #endif

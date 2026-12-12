@@ -1,6 +1,8 @@
 # Writing programs
 
 A program is C (or Lua) using the C library and `<fk.h>` ([api.md](api.md)).
+Other languages run from the card ([languages.md](languages.md)); their
+interpreters are programs like these, built with `tools/fkcc`.
 There are three ways to build one, and their programs are interchangeable:
 
 | | Where | Speed of the code | Speed of the build |

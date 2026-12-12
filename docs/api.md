@@ -29,7 +29,13 @@ void fk_yield(void);                 /* service the board: keys, the console, th
 int fk_break_requested(void);        /* 1 after Ctrl+Break, for a program that wants to stop itself */
 unsigned long long fk_time_us(void); /* microseconds since boot */
 void fk_sleep_ms(unsigned ms);
+void fk_error_at(const char *file, int line, const char *msg);   /* a script failed there (interpreters) */
+void *fk_sym(const char *name);      /* a firmware function by its name, NULL: none */
 ```
+
+`fk_error_at` is for interpreters ([languages.md](languages.md)): the IDE
+shows the message after the run and jumps to the line. `fk_sym` finds any
+function of this API or the C library by name, as BBC BASIC's `SYS` does.
 
 Lua: `fk.yield()`, `fk.break_requested()` (a boolean), `fk.time_us()`,
 `fk.sleep(ms)`.
@@ -89,6 +95,9 @@ int fk_text_puts(int x, int y, const char *s, int attr);        /* the cells wri
 void fk_text_fill(int x, int y, int w, int h, unsigned cp, int attr);
 void fk_text_attr(int attr);      /* the attribute printf and the like use */
 void fk_text_goto(int x, int y);  /* where printf writes next */
+void fk_text_where(int *x, int *y); /* where that is now (in the window) */
+void fk_text_window(int x, int y, int w, int h);   /* printf's window; w 0: the screen */
+void fk_text_at(int x, int y);     /* the cursor in the window */
 void fk_text_clear(int attr);
 void fk_text_cursor(int on);
 void fk_color(int index, unsigned rgb);   /* one of the 16 colours, 0xRRGGBB */
@@ -223,7 +232,7 @@ or Enter; PgUp/PgDn the folder's others).
 ## Sound
 
 16-bit stereo frames (left first) at any rate, resampled to 44.1 kHz and
-played on HDMI and the analog output (I2S DAC or PWM) at once. A write waits
+played on the output chosen (F9: the I2S DAC, PWM or HDMI). A write waits
 for room, so a program that writes its sound as it makes it runs at the
 sound's pace; the firmware keeps 93 ms queued and feeds the outputs from a
 timer, so a program may spend a while between writes.

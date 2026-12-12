@@ -8,9 +8,16 @@
 #define _FK_H
 
 /* ---- system ---- */
+#ifdef __cplusplus
+extern "C" {
+#endif
 void fk_yield(void);
 int fk_break_requested(void);
 unsigned long long fk_time_us(void);
+/* an interpreter's script failed here: the IDE shows it and jumps to the line (line 0: no place) */
+void fk_error_at(const char *file, int line, const char *msg);
+/* any function the firmware gives programs, by its name (NULL: none) */
+void *fk_sym(const char *name);
 void fk_sleep_ms(unsigned ms);
 
 /* ---- keys ---- */
@@ -43,6 +50,9 @@ int fk_text_puts(int x, int y, const char *s, int attr);
 void fk_text_fill(int x, int y, int w, int h, unsigned cp, int attr);
 void fk_text_attr(int attr);       /* for printf and the like */
 void fk_text_goto(int x, int y);   /* where printf writes next */
+void fk_text_where(int *x, int *y); /* where that is now (in the window) */
+void fk_text_window(int x, int y, int w, int h);   /* printf's window; w 0: the screen */
+void fk_text_at(int x, int y);     /* the cursor in the window */
 void fk_text_clear(int attr);
 void fk_text_cursor(int on);
 void fk_color(int index, unsigned rgb);   /* 0xRRGGBB */
@@ -102,8 +112,9 @@ void fk_gfx_pace(void);
 /* the old call: 320x240x8, (0, 0) back to text */
 unsigned char *fk_gfx_mode(int w, int h);
 
-/* ---- sound: 16-bit stereo frames (left first) at any rate, on HDMI and the
- * analog output; a write waits for room, so it paces a program to its sound ---- */
+/* ---- sound: 16-bit stereo frames (left first) at any rate, on the output
+ * chosen (F9: the I2S DAC, PWM or HDMI); a write waits for room, so it paces a
+ * program to its sound ---- */
 int fk_audio_open(unsigned rate);
 unsigned fk_audio_write(const short *lr, unsigned frames);
 unsigned fk_audio_free(void);      /* frames that fit without waiting */
@@ -281,4 +292,7 @@ int fk_thread_self(void);               /* 0: main */
 #define FK_YELLOW 14
 #define FK_WHITE 15
 #define FK_ATTR(fg, bg) ((bg) << 4 | (fg))
+#ifdef __cplusplus
+}
+#endif
 #endif

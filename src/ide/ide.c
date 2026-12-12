@@ -22,6 +22,7 @@
 #include "doc.h"
 #include "fs/fsx.h"
 #include "hl.h"
+#include "lang/lang.h"
 #include "lua/lua_run.h"
 #include "player/uf2.h"
 #include "target.h"
@@ -700,6 +701,43 @@ static void build_lua(edwin_t *w, int kind) {
     }
 }
 
+/* a script of a language on the card (lang/lang.h): run, its error to the Messages pane */
+static void build_lang(edwin_t *w, const lang_t *l) {
+    char dir[FSX_PATH], path[FSX_PATH];
+    strcpy(path, w->doc->path);
+    strcpy(dir, path);
+    fsx_parent(dir);
+    show_msgs = false;
+    nmsg = 0;
+    char args[sizeof run_args];
+    strcpy(args, run_args);
+    char *argv[16];
+    int argc = 0;
+    argv[argc++] = path;
+    for (char *t = strtok(args, " "); t && argc < 15; t = strtok(NULL, " ")) argv[argc++] = t;
+    argv[argc] = NULL;
+    vid_cursor(0, 0, false);
+    cmdr_user_enter();
+    const uint32_t t0 = time_us_32();
+    const int r = lang_run(l, dir, argc, argv);
+    const uint32_t us = time_us_32() - t0;
+    term_attr(0x08);
+    term_printf("\n[%s: %d, %lu.%03lu s]  press a key", l->id, r, (unsigned long)(us / 1000000), (unsigned long)(us / 1000 % 1000));
+    term_attr(0x07);
+    kbd_key_t k;
+    while (kbd_get(&k)) {}
+    sys_key(&k, -1);
+    term_putc('\n');
+    cmdr_user_leave();
+    snprintf(capbuf, sizeof capbuf, "%s", lang_last_error());
+    parse_messages();
+    if (nmsg) {
+        show_msgs = true;
+        for (int i = 0; i < nwin; i++) fit(wins[i]);
+        goto_msg(0);
+    }
+}
+
 static bool current_c(edwin_t *w, char *dir) {
     if (!w) return false;
     if (!w->doc->path[0] && !save_as(w)) return false;
@@ -730,6 +768,17 @@ static void build(int kind) {
             return;
         }
         build_lua(w, kind);
+        return;
+    }
+    const lang_t *lg = w && w->doc->path[0] ? lang_by_path(w->doc->path) : NULL;
+    if (lg) {
+        if (!save_all()) return;
+        if (kind == 0) build_lang(w, lg);
+        else {
+            char m[120];
+            snprintf(m, sizeof m, "%s runs as it is: Ctrl+F9.", lg->name);
+            ui_msg(&UI_DIALOG, kind == 3 ? "Make firmware" : kind == 1 ? "Compile" : "Make", m, "OK");
+        }
         return;
     }
     char dir[FSX_PATH], path[FSX_PATH], out[FSX_PATH];

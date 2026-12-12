@@ -2,6 +2,7 @@
 # frank-dev — release images for every board: ./release.sh [A.BB]
 # Output: release/<board>[-pio|-vga]_frank-dev_A_BB.uf2 (console on the UART: the native USB is the host),
 #         release/players/ (the players for Make firmware's other boards: copy to the card's /frankdev/players),
+#         release/card/ (the languages and their examples: the card's /frankdev),
 #         release/licences/ (THIRD-PARTY.md and the licence texts it names)
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
@@ -24,6 +25,13 @@ tools/players.sh >/dev/null
 mkdir -p release/players
 cp build-players/out/* release/players/
 echo "release/players/"
+# the languages: what goes into the card's /frankdev/lang, and their examples (tools/langs.sh)
+tools/langs.sh >/dev/null
+rm -rf release/card
+mkdir -p release/card/frankdev
+cp -R build-lang/card/lang release/card/frankdev/
+for d in bbcbasic python js lisp pascal forth wren asm java; do cp -R examples/$d release/card/frankdev/; done
+echo "release/card/ (copy to the card's root)"
 # the licences of what the firmware is made of (THIRD-PARTY.md), beside the images
 L=release/licences; mkdir -p "$L"
 cp LICENSE "$L/frank-dev-GPL-3.0.txt"
@@ -37,4 +45,16 @@ cp third_party/regex/LICENSE "$L/tiny-regex-c-Unlicense.txt"
 cp fonts/OFL-Terminus.txt fonts/OFL-FiraMono.txt "$L/"
 cp frank-sdk/LICENSE "$L/frank-sdk-MIT.txt"
 cp "${PICO_SDK_PATH:-$HOME/pico/pico-sdk}/LICENSE.TXT" "$L/Pico-SDK-BSD-3.txt"
+# the languages' (THIRD-PARTY.md, "The languages on the card")
+cp third_party/bbcbasic/licence-BBCSDL.txt "$L/BBC-BASIC-zlib.txt"
+cp third_party/bbcbasic/licence-PicoBB.txt "$L/PicoBB-zlib.txt"
+cp third_party/micropython/LICENSE "$L/MicroPython-MIT.txt"
+cp third_party/quickjs/LICENSE "$L/QuickJS-MIT.txt"
+cp third_party/ulisp/LICENSE "$L/uLisp-MIT.txt"
+cp third_party/p2c/COPYING "$L/p2c-GPL-2.0.txt"
+cp third_party/pforth/license.txt "$L/pForth-0BSD.txt"
+cp third_party/wren/LICENSE "$L/Wren-MIT.txt"
+cp third_party/minijvm/LICENSE "$L/miniJVM.txt"
+cp third_party/minijvm/java/LICENSE "$L/miniJVM-classes-GPL-2.0.txt"
+cp third_party/minijvm/java/CLASSPATH_EXCEPTION "$L/miniJVM-classes-Classpath-exception.txt"
 echo "$L/"

@@ -70,6 +70,10 @@ bool prog_break_pending(void);  /* the same, left set */
 /* the break just seen (kbd_break): true if it ends the run */
 bool prog_break_note(void);
 
+/* where an interpreter's script failed (fk_error_at): "file:line: text", or "" */
+const char *prog_error_at(void);
+void prog_error_clear(void);
+
 /* the console's output, UTF-8 bytes (shared with the compiler's messages) */
 void con_write(const char *s, size_t n);
 

@@ -1,6 +1,9 @@
 /* frank-dev: <limits.h> */
 #ifndef _LIMITS_H
 #define _LIMITS_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 #define CHAR_BIT 8
 #define SCHAR_MIN (-128)
 #define SCHAR_MAX 127
@@ -20,4 +23,10 @@
 #define LLONG_MAX 9223372036854775807LL
 #define ULLONG_MAX 18446744073709551615ULL
 #define PATH_MAX 256
+#ifndef SSIZE_MAX
+#define SSIZE_MAX 0x7FFFFFFF
+#endif
+#ifdef __cplusplus
+}
+#endif
 #endif

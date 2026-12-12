@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdarg.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 typedef struct __fk_file FILE;
 typedef long fpos_t;
 extern FILE *__fk_stdin, *__fk_stdout, *__fk_stderr;
@@ -16,6 +19,20 @@ extern FILE *__fk_stdin, *__fk_stdout, *__fk_stderr;
 #define BUFSIZ 512
 #define FILENAME_MAX 256
 #define FOPEN_MAX 8
+/* the message, then the card's error (the C library sets few errno values) */
+#define perror(s) fprintf(__fk_stderr, "%s%san error\n", (s) ? (s) : "", (s) ? ": " : "")
+/* not in the firmware (a program that uses them has its own) */
+FILE *tmpfile(void);
+FILE *freopen(const char *path, const char *mode, FILE *f);
+/* the files' buffering is the C library's own */
+#define setbuf(f, b) ((void)(f), (void)(b))
+#define setvbuf(f, b, m, n) ((void)(f), (void)(b), 0)
+#define _IOFBF 0
+#define _IOLBF 1
+#define _IONBF 2
+/* off_t is long: the same as fseek and ftell */
+#define fseeko fseek
+#define ftello ftell
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
@@ -52,4 +69,7 @@ int ferror(FILE *f);
 int fflush(FILE *f);
 int remove(const char *path);
 int rename(const char *from, const char *to);
+#ifdef __cplusplus
+}
+#endif
 #endif

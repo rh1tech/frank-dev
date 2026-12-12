@@ -33,6 +33,7 @@ void sys_poll(void) {
     frank_crumb_tick();
     frank_watchdog_feed();
     frank_console_poll(NULL, NULL);
+    frank_prof_dump_if_done();      /* the console's "prof": its samples, once taken */
     kbd_poll();
     clock_tick();
     net_poll();
