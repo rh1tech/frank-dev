@@ -567,6 +567,9 @@ extern Anyptr ExitProc;
 extern long _randint PP((long));
 extern double _randreal PV();
 extern Void _randomize PV();
+/* ReadLn(s) on the console: p2c writes gets(); the C library has none (it is
+ * unsafe), so the run time's, which keeps to 255 characters (a Turbo string) */
+extern char *gets PP((char *s));
 
 #endif    /* P2C_H */
 

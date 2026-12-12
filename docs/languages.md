@@ -128,13 +128,23 @@ Thumb assembler (`defcode`) is there.
 Turbo Pascal 5.5's dialect, translated to C by Dave Gillespie's p2c on the
 board, compiled by TinyCC and linked with p2c's run time and the units:
 `Crt` (the text screen's colours, window, cursor, `ReadKey` with the PC's
-scan codes, `Sound`), `Graph` (the BGI: VGA 640x480 in 16 colours, line styles,
-the fill patterns, `FloodFill`, `PieSlice`, text in the 8x8 font at any size and
-in both directions, `GetImage`/`PutImage`) and `Dos` (`GetTime`, `GetDate`,
-`FSplit`). Borland's `ARTY.PAS` runs as it is. The translation is
-`/frankdev/lang/out/NAME.c`. A mistake p2c sees has its Pascal line; one only
-the C compiler sees (an unknown name) points into that C file. p2c does not
-know `{$IFDEF}`, nor `ExitProc := @Proc` (`BGIDEMO.PAS` stops there).
+scan codes, `Sound`), `Graph` and `Dos` (`GetTime`, `GetDate`, `FSplit`).
+
+`Graph` is the BGI:
+- VGA 640x480 in 16 colours, line styles, the fill patterns, `FloodFill`,
+  `PieSlice`, `GetImage`/`PutImage`;
+- text in the PC's 8x8 font (code page 437, all 256 characters, as the BGI took
+  it from the ROM) and in the BGI's stroked fonts, at any size and in both
+  directions: Triplex, Small, Sans Serif, Gothic, and Turbo Pascal 7's Script,
+  Simplex, Triplex Script, Complex, European and Bold.
+
+The stroked fonts are SDL_bgi's decoding of Borland's `.CHR` files. They sit in
+`/frankdev/lang/pascal/bgi`, read when a program first asks for one, as the
+BGI read its files. Borland's `ARTY.PAS` and `BGIDEMO.PAS` run as they are.
+
+The translation is `/frankdev/lang/out/NAME.c`. A mistake p2c sees has its
+Pascal line; one only the C compiler sees (an unknown name) points into that C
+file.
 
 ### pForth
 

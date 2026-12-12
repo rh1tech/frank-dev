@@ -1248,7 +1248,12 @@ Type *target;
             } else {
 		ex = p_factor(tp_proc);
 		if (ex->val.type->kind == TK_PROCPTR) {
-		  /*  ex = makeexpr_dotq(ex, "proc", tp_anyptr);  */
+		    /* Altered for frank-dev: @Proc is Turbo Pascal's untyped Pointer to
+		     * the code (ExitProc := @MyExitProc), not a procedure value */
+		    if (ex->kind == EK_COMMA)
+			ex = makeexpr_cast(grabarg(grabarg(grabarg(ex, 0), 1), 0), tp_anyptr);
+		    else
+			ex = makeexpr_dotq(ex, "proc", tp_anyptr);
 		} else if (ex->val.type->kind == TK_CPROCPTR) {
 		    ex = makeexpr_cast(ex, tp_anyptr);
 		} else

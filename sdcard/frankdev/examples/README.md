@@ -3,7 +3,8 @@
 Everything here runs on the board as it is: Enter on a file in the commander,
 `run FILE [args]` on the command line, or Ctrl+F9 in the IDE. C sources are
 compiled on the board by TinyCC in a fraction of a second; Lua scripts run in
-Lua 5.4. `tools/card.sh` puts them all on the card, under `/frankdev`.
+Lua 5.4. `tools/sdcard.sh` puts them all into `sdcard/frankdev`, to copy to
+the card (`tools/card.sh` uploads it).
 
 ## The other languages (`/frankdev/<lang>`)
 

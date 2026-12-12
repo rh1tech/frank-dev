@@ -24,6 +24,8 @@ cp lang/pascal/p2crc lang/pascal/loc.p2crc lang/pascal/turbo.imp third_party/p2c
    third_party/p2c/string.pas "$C/pascal/"
 cp -R lang/pascal/include "$C/pascal/"
 [ -f build-lang/pascalrt.o ] && cp build-lang/pascalrt.o "$C/pascal/"
+# and the BGI's stroked fonts, which the Graph unit reads when asked for
+python3 lang/pascal/mkfonts.py "$C/pascal/bgi"
 # Forth: the sources its dictionary is built from on the board (once), and fk.fth
 cp -R third_party/pforth/fth "$C/forth/"
 cp lang/forth/fk.fth "$C/forth/"

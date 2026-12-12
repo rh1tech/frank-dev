@@ -18,6 +18,12 @@
 #define SmallFont       2
 #define SansSerifFont   3
 #define GothicFont      4
+#define ScriptFont      5   /* Turbo Pascal 7's */
+#define SimplexFont     6
+#define TriplexScrFont  7
+#define ComplexFont     8
+#define EuropeanFont    9
+#define BoldFont        10
 #define HorizDir        0
 #define VertDir         1
 #define UserCharSize    0
@@ -120,6 +126,8 @@
 
 #define NormWidth       1
 #define ThickWidth      3
+#define TopOn           1   /* Bar3D's Top */
+#define TopOff          0
 
 
 typedef struct ArcCoordsType {
@@ -148,6 +156,10 @@ typedef struct LineSettingsType {
 typedef struct TextSettingsType {
   unsigned short Font, Direction, CharSize, Horiz, Vert;
 } TextSettingsType;
+
+typedef struct PointType {   /* DrawPoly's and FillPoly's points */
+  short X, Y;
+} PointType;
 
 typedef struct ViewPortType {
   short x1, y1, x2, y2;

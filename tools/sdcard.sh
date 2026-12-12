@@ -5,7 +5,7 @@
 # them over the console. Under frankdev/:
 #   games/ demos/ lua/ utils/      the examples by kind (a game in a directory of its own goes whole)
 #   examples/                      the rest of examples/ (C and Lua)
-#   zx/                            the ZX Spectrum emulator's sources
+#   zx/                            the ZX Spectrum emulator, built (zx.elf), and its sources
 #   src/doom, src/prince           DOOM's and Prince of Persia's sources (gcc @doom.gcc there)
 #   games/doom.elf, prince.elf     the two, built here; gcc/cc1.elf: gcc 2.95.3 for the gcc command
 #   lang/                          the languages' interpreters, languages.ini, their libraries (tools/langs.sh)
@@ -26,13 +26,14 @@ for d in games demos lua utils; do
     cp -R examples/$d/. "$D/$d/"
 done
 cp examples/*.c examples/*.lua examples/README.md "$D/examples/"
-cp examples/zxspectrum/*.c examples/zxspectrum/*.h examples/zxspectrum/zx.rsp "$D/zx/"
+cp examples/zxspectrum/*.c examples/zxspectrum/*.h examples/zxspectrum/zx.rsp examples/zxspectrum/README.md "$D/zx/"
 cp -R examples/doom "$D/src/doom"
 cp -R examples/prince "$D/src/prince"
 rm -f "$D/src/doom/doom.elf"
-# built here: DOOM, Prince of Persia, gcc 2.95.3's cc1, the languages
+# built here: DOOM, Prince of Persia, the ZX Spectrum, gcc 2.95.3's cc1, the languages
 examples/prince/build.sh "$D/games/prince.elf" >/dev/null
 examples/doom/build.sh "$D/games/doom.elf" >/dev/null
+examples/zxspectrum/build.sh "$D/zx/zx.elf" >/dev/null   # (with the Thumb-2 Z80 core; the card's sources build without it)
 tools/gcc295/build.sh >/dev/null
 mkdir -p "$D/gcc" && cp build-gcc295/cc1.elf "$D/gcc/"
 tools/langs.sh >/dev/null

@@ -3,9 +3,11 @@
  * in 16 colours (VGAHi), drawn on fk's 640x480 picture of 8 bits a pixel
  * (a byte the colour's number, the palette the colours). The viewport, line
  * styles, fill patterns and flood fill, polygons, arcs and pies, text in the
- * 8x8 font (MicroPython's PetMe128, MIT) at any size and both directions,
- * GetImage/PutImage, the palette. The stroked fonts (Triplex...) are drawn in
- * the 8x8 one, scaled.
+ * PC's 8x8 font (all 256 characters: VileR's IBM BIOS, CC BY-SA 4.0, as the
+ * BGI's DefaultFont took it from the ROM) and the BGI's stroked fonts (Triplex,
+ * Small, Sans Serif, Gothic and TP 7's six more: third_party/bgifonts, read
+ * from /frankdev/lang/pascal/bgi when asked for, as the BGI read its .CHR
+ * files) at any size and both directions, GetImage/PutImage, the palette.
  *
  * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -16,13 +18,14 @@
 #include <p2c/p2c.h>
 #include <fk.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define GRAPH_G
 #include "graph.h"
 
-#include "../../../third_party/micropython/extmod/font_petme128_8x8.h"
+#include "../../../third_party/oldschool-pc-fonts/ibm_bios_8x8.h"
 
 #define W 640
 #define H 480
@@ -478,14 +481,67 @@ Void FloodFill(int x, int y, int Border) {
     free(seen), free(stack);
 }
 
-/* ---- text ---- */
+/* ---- text: the 8x8 font, and the BGI's stroked fonts read from the card ---- */
 
-static int sx(void) { return tfont == DefaultFont ? tsize : (tsize ? tsize : 1) * tmx / (tdx ? tdx : 1); }
-static int sy(void) { return tfont == DefaultFont ? tsize : (tsize ? tsize : 1) * tmy / (tdy ? tdy : 1); }
+/* the BGI's sizes for stroked fonts, CharSize 1..10 (4 is the font as drawn): mult/div */
+static const uint8_t stroke_scale[11][2] = {{1, 1}, {3, 5}, {2, 3}, {3, 4}, {1, 1}, {4, 3},
+                                            {5, 3}, {2, 1}, {5, 2}, {3, 1}, {4, 1}};
+
+/* a stroked font (lang/pascal/mkfonts.py's file): read when first asked for */
+typedef struct {
+    int base, cap, dec, n;
+    const uint8_t *w;
+    const uint16_t *off;
+    const int8_t *seg;
+} sfont_t;
+static sfont_t sfont[11];
+static const char *const sfont_name[11] = {"", "trip", "litt", "sans", "goth", "scri",
+                                           "simp", "tscr", "lcom", "euro", "bold"};
+
+static const sfont_t *stroke_font(int f) {
+    if (f < 1 || f > 10) return NULL;
+    sfont_t *s = &sfont[f];
+    if (s->n) return s;
+    char path[64];
+    snprintf(path, sizeof path, "/frankdev/lang/pascal/bgi/%s.fnt", sfont_name[f]);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    fseek(fp, 0, SEEK_END);
+    const long len = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    uint8_t *d = len > 10 ? malloc((size_t)len) : NULL;
+    const int ok = d && fread(d, 1, (size_t)len, fp) == (size_t)len && !memcmp(d, "FKBF", 4) && d[4] == 1;
+    fclose(fp);
+    if (!ok) {
+        free(d);
+        return NULL;
+    }
+    s->base = (int8_t)d[5], s->cap = (int8_t)d[6], s->dec = (int8_t)d[7], s->n = d[8] | d[9] << 8;
+    s->w = d + 10;
+    s->off = (const uint16_t *)(d + ((10 + s->n + 1) & ~1));   /* (a pad byte keeps it even) */
+    s->seg = (const int8_t *)(s->off + s->n + 1);
+    return s;
+}
+
+/* the scale, as mult/div: the 8x8 font's whole times; a stroked font's from the table, or SetUserCharSize's */
+static void scale(int *mx, int *dx, int *my, int *dy) {
+    if (tfont == DefaultFont) {
+        *mx = *my = tsize < 1 ? 1 : tsize, *dx = *dy = 1;
+    } else if (tsize == 0) {
+        *mx = tmx, *dx = tdx ? tdx : 1, *my = tmy, *dy = tdy ? tdy : 1;
+    } else {
+        const int i = tsize > 10 ? 10 : tsize;
+        *mx = *my = stroke_scale[i][0], *dx = *dy = stroke_scale[i][1];
+    }
+}
 
 Void SetTextStyle(int Font, int Direction, int CharSize) {
-    tfont = Font, tdir = Direction, tsize = CharSize < 1 ? 1 : CharSize;
-    if (tfont != DefaultFont && CharSize > 1) tsize = CharSize / 2 + 1;   /* the stroked fonts' sizes were finer */
+    tfont = Font, tdir = Direction, tsize = CharSize < 0 ? 1 : CharSize;
+    if (tfont != DefaultFont && !stroke_font(tfont)) {   /* the BGI: no such font, the 8x8 one */
+        result = (short)(tfont > 10 ? grInvalidFontNum : grFontNotFound);
+        tfont = DefaultFont;
+    }
+    if (tfont == DefaultFont && tsize < 1) tsize = 1;
 }
 Void SetTextJustify(int Horiz, int Vert) { thoriz = Horiz, tvert = Vert; }
 Void SetUserCharSize(int MultX, int DivX, int MultY, int DivY) { tmx = MultX, tdx = DivX, tmy = MultY, tdy = DivY; }
@@ -494,13 +550,44 @@ Void GetTextSettings(TextSettingsType *TextInfo) {
     TextInfo->CharSize = (unsigned short)tsize, TextInfo->Horiz = (unsigned short)thoriz;
     TextInfo->Vert = (unsigned short)tvert;
 }
-unsigned short TextWidth(Char *TextString) { return (unsigned short)(strlen(TextString) * 8 * sx()); }
+
+/* the text's length along its line, unscaled (the 8x8 font: 8 a character, all 256) */
+static int raw_width(const char *t) {
+    const sfont_t *f = tfont == DefaultFont ? NULL : stroke_font(tfont);
+    int w = 0;
+    for (; *t; t++) {
+        const int c = (unsigned char)*t - 32;
+        w += !f ? 8 : c >= 0 && c < f->n ? f->w[c] : 0;
+    }
+    return w;
+}
+unsigned short TextWidth(Char *TextString) {
+    int mx, dx, my, dy;
+    scale(&mx, &dx, &my, &dy);
+    return (unsigned short)(raw_width(TextString) * mx / dx);
+}
+/* the height of a capital: the 8x8 font's 8, a stroked font's cap (where justification aligns) */
+static int raw_height(void) {
+    const sfont_t *f = tfont == DefaultFont ? NULL : stroke_font(tfont);
+    return f ? f->cap : 8;
+}
+/* the BGI's: the 8x8 font's 8, a stroked font's whole line (capital and descender) */
 unsigned short TextHeight(Char *TextString) {
     (void)TextString;
-    return (unsigned short)(8 * sy());
+    int mx, dx, my, dy;
+    scale(&mx, &dx, &my, &dy);
+    const sfont_t *f = tfont == DefaultFont ? NULL : stroke_font(tfont);
+    return (unsigned short)((f ? f->cap + f->dec : 8) * my / dy);
 }
 short InstallUserFont(Char *FontFileName) {
-    (void)FontFileName;
+    /* a .CHR file's name: its font, when one of the BGI's (in /frankdev/lang/pascal/bgi) */
+    char n[16] = {0};
+    const char *b = strrchr(FontFileName, '/');
+    b = b ? b + 1 : FontFileName;
+    for (int i = 0; i < 4 && b[i] && b[i] != '.'; i++) n[i] = (char)(b[i] | 0x20);
+    for (int f = 1; f <= 10; f++)
+        if (!strcmp(n, sfont_name[f])) return (short)f;
+    result = grFontNotFound;
     return DefaultFont;
 }
 short InstallUserDriver(Char *Name, Anyptr AutoDetectPtr) {
@@ -516,31 +603,59 @@ short RegisterBGIfont(Anyptr font) {
     return DefaultFont;
 }
 
+/* text space (u along the line, v down from the top of a capital) to the screen */
+static int org_x, org_y;
+static void to_screen(int u, int v, int *x, int *y) {
+    if (tdir == HorizDir) *x = org_x + u, *y = org_y + v;
+    else *x = org_x + v, *y = org_y - u;
+}
+
 static void draw_text(int X, int Y, const char *s) {
-    const int n = (int)strlen(s), mx = sx(), my = sy(), w = n * 8 * mx, h = 8 * my;
-    /* the justification moves the box (horizontal text; vertical: turned) */
+    int mx, dx, my, dy;
+    scale(&mx, &dx, &my, &dy);
+    const int w = raw_width(s) * mx / dx, h = raw_height() * my / dy;
+    /* the justification moves the box (horizontal text; vertical: turned); a stroked
+     * font's box is its capitals' (BottomText: the baseline) */
     if (tdir == HorizDir) {
-        if (thoriz == CenterText) X -= w / 2;
-        else if (thoriz == RightText) X -= w;
-        if (tvert == CenterText) Y -= h / 2;
-        else if (tvert == BottomText) Y -= h;
+        org_x = X - (thoriz == CenterText ? w / 2 : thoriz == RightText ? w : 0);
+        org_y = Y - (tvert == CenterText ? h / 2 : tvert == BottomText ? h : 0);
     } else {
-        if (thoriz == CenterText) X -= h / 2;
-        else if (thoriz == RightText) X -= h;
-        if (tvert == CenterText) Y += w / 2;
-        else if (tvert == TopText) Y += w;
+        org_x = X - (thoriz == CenterText ? h / 2 : thoriz == RightText ? h : 0);
+        org_y = Y + (tvert == CenterText ? w / 2 : tvert == TopText ? w : 0);
     }
+    const sfont_t *f = tfont == DefaultFont ? NULL : stroke_font(tfont);
+    if (f) {
+        /* strokes, solid and thin whatever the line style */
+        const int keep_pattern = lpattern, keep_thick = lthick;
+        lpattern = 0xFFFF, lthick = 1;
+        const int top = f->base - f->cap;
+        int pen = 0;
+        for (; *s; s++) {
+            const int c = (unsigned char)*s - 32;
+            if (c < 0 || c >= f->n) continue;
+            for (int k = f->off[c]; k < f->off[c + 1]; k++) {
+                const int8_t *g = &f->seg[k * 4];
+                int x0, y0, x1, y1;
+                to_screen((pen + g[0]) * mx / dx, (g[1] - top) * my / dy, &x0, &y0);
+                to_screen((pen + g[2]) * mx / dx, (g[3] - top) * my / dy, &x1, &y1);
+                line(x0, y0, x1, y1);
+            }
+            pen += f->w[c];
+        }
+        lpattern = keep_pattern, lthick = keep_thick;
+        return;
+    }
+    const int n = (int)strlen(s);
     for (int i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (c < 32 || c > 127) c = '?';
-        const uint8_t *g = &font_petme128_8x8[(c - 32) * 8];
+        const uint8_t *g = &ibm_bios_8x8[(unsigned char)s[i] * 8];   /* (code page 437) */
         for (int col = 0; col < 8; col++)
             for (int row = 0; row < 8; row++) {
-                if (!(g[col] & (1 << row))) continue;
+                if (!(g[row] & (0x80 >> col))) continue;
                 for (int a = 0; a < mx; a++)
                     for (int b = 0; b < my; b++) {
-                        if (tdir == HorizDir) put(X + (i * 8 + col) * mx + a, Y + row * my + b, color);
-                        else put(X + row * my + b, Y - (i * 8 + col) * mx - a, color);
+                        int x, y;
+                        to_screen((i * 8 + col) * mx + a, row * my + b, &x, &y);
+                        put(x, y, color);
                     }
             }
     }

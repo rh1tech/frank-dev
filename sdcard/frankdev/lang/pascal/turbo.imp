@@ -278,6 +278,9 @@ const
   NormWidth = 1;
   ThickWidth = 3;
 
+  TopOn = true;          { frank-dev: Bar3D's Top }
+  TopOff = false;
+
 
 type
   ArcCoordsType = record
@@ -314,6 +317,9 @@ type
                    x1, y1, x2, y2: integer;
                    Clip: boolean;
                  end;
+  PointType = record      { frank-dev: DrawPoly's and FillPoly's points }
+                X, Y: integer;
+              end;
 
 const
   DefaultFont    = 0;    { frank-dev: these were not here }
@@ -321,6 +327,12 @@ const
   SmallFont      = 2;
   SansSerifFont  = 3;
   GothicFont     = 4;
+  ScriptFont     = 5;    { frank-dev: Turbo Pascal 7's }
+  SimplexFont    = 6;
+  TriplexScrFont = 7;
+  ComplexFont    = 8;
+  EuropeanFont   = 9;
+  BoldFont       = 10;
   HorizDir       = 0;
   VertDir        = 1;
   UserCharSize   = 0;

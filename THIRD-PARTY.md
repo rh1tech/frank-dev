@@ -42,5 +42,6 @@ where frank-dev changed a file, the file says so at its top ("Altered for frank-
 | Tcl | [Jim Tcl](https://jim.tcl-lang.org) 0.84 (its single-file `jimsh0.c` with the standard extensions) | Steve Bennett, Salvatore Sanfilippo and contributors | BSD-2-Clause | `third_party/jimtcl/LICENSE` |
 | Berry | [Berry](https://github.com/berry-lang/berry) | Guan Wenliang and contributors | MIT | `third_party/berry/LICENSE` |
 | Scheme | [s7](https://ccrma.stanford.edu/software/snd/snd/s7.html) | Bill Schottstaedt | 0BSD | `third_party/s7/LICENSE` |
-| (Pascal's BGI text) | MicroPython's PetMe128 8x8 font | Damien P. George | MIT | `third_party/micropython/LICENSE` |
+| (Pascal's Graph unit) | Borland's BGI stroked fonts (Triplex, Small, Sans Serif, Gothic and TP 7's six), as decoded by [SDL_bgi](https://sdl-bgi.sourceforge.io) and packaged by [bgi-stroked-fonts](https://github.com/sunsided/bgi-stroked-fonts) | Guido Gonzato; Marco Diego Aurélio Mesquita | zlib | `third_party/bgifonts/LICENSE` |
+| (Pascal's Graph unit) | The IBM PC's 8x8 BIOS font, from [the Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) (Bm437 IBM BIOS) | VileR | CC BY-SA 4.0 | `third_party/oldschool-pc-fonts/LICENSE.TXT` |
 

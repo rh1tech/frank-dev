@@ -91,6 +91,8 @@ host, so no `D:` there.
 F4 in the commander, or `edit file.c`, opens the IDE in the manner of Turbo
 Pascal: a menu bar (F10 or Alt+letter) and up to nine files in overlapping
 windows, with C and Lua highlighting (and the other languages', from `languages.ini`).
+Each time it opens afresh, with that file alone: leaving it (Alt+X) asks about
+changed files and closes them all; the clipboard stays.
 
 | Key | |
 |---|---|

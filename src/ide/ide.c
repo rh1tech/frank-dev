@@ -1251,20 +1251,12 @@ static void key(const kbd_key_t *k) {
 void ide_edit(const char *path, const char *dir) {
     if (dir) strncpy(start_dir, dir, sizeof start_dir - 1);
     W = vid_cols(), H = vid_rows();
-    /* the windows kept from last time: a file deleted since goes, one changed since is read again */
-    for (int i = nwin - 1; i >= 0; i--) {
-        doc_t *d = wins[i]->doc;
-        if (!d->path[0] || d->modified) continue;
-        if (!fsx_exists(d->path)) drop_win(i);
-        else if (doc_changed_on_disk(d)) {
-            char p[sizeof d->path];
-            strcpy(p, d->path);
-            doc_load(d, p);
-            wins[i]->cur = doc_clamp(d, wins[i]->cur);
-            wins[i]->sel = false;
-            if (wins[i]->top >= d->n) wins[i]->top = 0;
-        }
-    }
+    /* every time from the start: no windows, messages, primary file or arguments
+     * from last time (the clipboard stays, to carry text from one to the next) */
+    while (nwin) drop_win(nwin - 1);
+    act = -1, noname = 0, overwrite = false;
+    nmsg = 0, cur_msg = 0, show_msgs = false;
+    project[0] = 0, run_args[0] = 0, find_text[0] = 0, repl_text[0] = 0, find_case = false;
     if (path) open_win(path);
     quit = false;
     void (*idle)(void) = sys_get_idle();
@@ -1278,7 +1270,7 @@ void ide_edit(const char *path, const char *dir) {
         key(&k);
         if (quit) {
             /* every changed document saved, or its window closed without it, or the exit
-             * cancelled; the rest stay open for the next time */
+             * cancelled */
             for (int i = nwin - 1; i >= 0 && quit; i--) {
                 if (!wins[i]->doc->modified) continue;
                 act = i;
@@ -1297,6 +1289,8 @@ void ide_edit(const char *path, const char *dir) {
             }
         }
     }
+    /* and closed: the next time starts afresh (their memory back now) */
+    while (nwin) drop_win(nwin - 1);
     sys_set_idle(idle);
     vid_cursor(0, 0, false);
 }

@@ -51,7 +51,7 @@ function  strrtrim(s : string) : string;
 function  copy(s : string; i, j : integer) : string;
 procedure delete(var s; i, j : integer);
 function  frac(x : longreal) : longreal;
-procedure freemem(var p);
+procedure freemem(var p; i : integer);   { Altered for frank-dev: Turbo Pascal's FreeMem(p, size) }
 procedure getmem(var p; i : integer);
 procedure insert(s : string; var s2; i : integer);
 function  length(s : string) : integer;
@@ -72,6 +72,8 @@ function  upcase(c : char) : char;
 
 var
    HeapPtr, FreePtr: pointer;
+   ExitProc: pointer;      { Altered for frank-dev: Turbo Pascal's (kept, not called: lang/pascal/rt/turbo.c) }
+   RandSeed: longint;      { Altered for frank-dev: Turbo Pascal's (lang/pascal/rt/turbo.c) }
 
 
 { Oregon Software Pascal-2 extensions }

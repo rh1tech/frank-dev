@@ -1,11 +1,12 @@
 # ZX Spectrum 48K for frank-dev
 
 FRANK OS's ZX Spectrum emulator (rhea, `apps/source/zxspectrum`) on frank-dev's API: the
-first big program built on a PC with `tools/fkcc` and run by the board.
+first big program built on a PC with `tools/fkcc` and run by the board. `tools/sdcard.sh`
+puts it, built, in the card's `/frankdev/zx` with these sources.
 
 ```
 examples/zxspectrum/build.sh zx.elf                      # on the PC
-tools/upload.py zx.elf /frankdev/zx.elf /dev/cu.usbmodemXXXX
+tools/upload.py zx.elf /frankdev/zx/zx.elf /dev/cu.usbmodemXXXX
 ```
 
 Or build it on the board, with TinyCC: copy the sources to the card (one folder, say
