@@ -67,7 +67,7 @@ static const player_app_t *find_app(const char **why) {
  * flash_mhz), right after frank_init() set the board's own and before the
  * screen, the keyboard, the sound and the rest work out their dividers.
  * The core's voltage goes with the clock (frank-sdk's boards: 504 MHz at
- * 1.65 V, 378 at 1.5, 252 at 1.1); the PSRAM is re-timed for the new clock. */
+ * 1.65 V, 378 at 1.5); the PSRAM is re-timed for the new clock. */
 static void apply_clocks(void) {
     const uint32_t bytes = (uint32_t)&__flash_binary_end - XIP_BASE;
     const player_app_t *a = (const player_app_t *)(XIP_BASE + PLAYER_APP_OFFSET(bytes));
@@ -76,11 +76,11 @@ static void apply_clocks(void) {
     const unsigned flash = a->flash_mhz ? a->flash_mhz : FRANK_FLASH_MHZ;
     const unsigned psram = a->psram_mhz ? a->psram_mhz : FRANK_PSRAM_MHZ;
     if (cpu == FRANK_CPU_MHZ && flash == FRANK_FLASH_MHZ && psram == FRANK_PSRAM_MHZ) return;
-    if ((cpu != 252 && cpu != 378 && cpu != 504) || flash < 20 || flash > 133 || psram < 20 || psram > 168) {
+    if ((cpu != 378 && cpu != 504) || flash < 20 || flash > 133 || psram < 20 || psram > 168) {
         printf("player: clocks %u/%u/%u MHz asked: not taken\n", cpu, psram, flash);
         return;
     }
-    const unsigned vreg = cpu >= 504 ? VREG_VOLTAGE_1_65 : cpu >= 378 ? VREG_VOLTAGE_1_50 : VREG_VOLTAGE_1_10;
+    const unsigned vreg = cpu >= 504 ? VREG_VOLTAGE_1_65 : VREG_VOLTAGE_1_50;
     int rxdelay = -1;   /* the rule, but the board's tuned one at its own clocks */
 #ifdef FRANK_FLASH_RXDELAY
     if (cpu == FRANK_CPU_MHZ && flash == FRANK_FLASH_MHZ) rxdelay = FRANK_FLASH_RXDELAY;

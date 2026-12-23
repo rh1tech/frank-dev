@@ -461,9 +461,9 @@ static void c_uf2(int argc, char **argv, char *cwd) {
     if (!src)
         return term_puts("uf2 file [-o out.uf2] [-b board[-video]] [-c cpu] [-p psram] [-f flash]: a .c, .rsp, .elf, .o\n"
                          "or .lua as a firmware of its own (run out.uf2), for this board or another (uf2 -l: the list);\n"
-                         "the clocks in MHz: CPU 252, 378 or 504, PSRAM and flash at most so fast\n");
-    if (t.cpu_mhz && t.cpu_mhz != 252 && t.cpu_mhz != 378 && t.cpu_mhz != 504)
-        return term_puts("uf2: the CPU runs at 252, 378 or 504 MHz\n");
+                         "the clocks in MHz: CPU 378 or 504, PSRAM and flash at most so fast\n");
+    if (t.cpu_mhz && t.cpu_mhz != 378 && t.cpu_mhz != 504)
+        return term_puts("uf2: the CPU runs at 378 or 504 MHz\n");
     char path[FSX_PATH], dst[FSX_PATH];
     fsx_join(cwd, src, path);
     if (!fsx_exists(path)) return err("No such file", path, FR_NO_FILE);

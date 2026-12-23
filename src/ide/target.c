@@ -6,7 +6,7 @@
  *
  * A board and a video output pick a player (uf2.c: this board's, built in,
  * or a pair of them on the card); the clocks are the board's own unless
- * changed: the CPU at 252, 378 or 504 MHz (the video's TMDS and VGA clocks
+ * changed: the CPU at 378 or 504 MHz (the video's TMDS and VGA clocks
  * divide all three), the PSRAM and the flash at most as fast as the board
  * takes them.
  */
@@ -44,8 +44,8 @@ static int outputs_of(const char *board, int *out, int max) {
     return n;
 }
 
-static const unsigned cpus[] = {252, 378, 504};
-#define NCPU 3
+static const unsigned cpus[] = {378, 504};
+#define NCPU 2
 /* the PSRAM's and the flash's steps, up to the board's best */
 static int psram_steps(const uf2_board_t *b, unsigned *s) {
     static const unsigned all_[] = {66, 84, 100, 133, 168};

@@ -294,7 +294,7 @@ the video output, and the clocks:
 |---|---|
 | Board | M1 (Murmulator 1, Pico 2), M2, NA (FRANK Next), Z0 (Waveshare PiZero), FZ (FRANK Z0), FN (FRANK Nano), OL (Olimex RP2350pc) |
 | Output | HDMI (through the HSTX or through PIO, as the board has it), VGA where the board has a ladder (M1, M2) |
-| CPU | 252, 378 or 504 MHz: the video's clocks divide all three; the core's voltage goes with it (1.1, 1.5, 1.65 V) |
+| CPU | 378 or 504 MHz: the video's clocks divide both; the core's voltage goes with it (1.5, 1.65 V) |
 | PSRAM, flash | at most this fast; each board's best is offered first |
 
 A board and its video output are fixed when a firmware is built, so each pair

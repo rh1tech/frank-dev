@@ -28,7 +28,7 @@ for d in games demos lua utils; do
     find examples/$d -maxdepth 1 -type f -exec cp {} "$D/$d/" \;
 done
 cp examples/*.c examples/*.lua examples/README.md "$D/examples/"
-cp examples/zxspectrum/*.c examples/zxspectrum/*.h examples/zxspectrum/zx.rsp examples/zxspectrum/README.md "$D/src/zx/"
+cp examples/zxspectrum/*.c examples/zxspectrum/*.h examples/zxspectrum/*.S examples/zxspectrum/zx.rsp examples/zxspectrum/README.md "$D/src/zx/"
 cp -R examples/doom "$D/src/doom"
 cp -R examples/prince "$D/src/prince"
 cp -R examples/games/zopa "$D/src/zopa"
@@ -37,7 +37,7 @@ rm -f "$D/src/doom/doom.elf"
 examples/prince/build.sh "$D/games/prince.elf" >/dev/null
 examples/doom/build.sh "$D/games/doom.elf" >/dev/null
 examples/games/zopa/build.sh "$D/games/zopa.elf" >/dev/null
-examples/zxspectrum/build.sh "$D/games/zx.elf" >/dev/null   # (with the Thumb-2 Z80 core; the card's sources build without it)
+examples/zxspectrum/build.sh "$D/games/zx.elf" "$D/src/zx/z80core.o" >/dev/null   # (and the Z80 in assembly for zx.rsp there)
 tools/gcc295/build.sh >/dev/null
 mkdir -p "$D/gcc" && cp build-gcc295/cc1.elf "$D/gcc/"
 tools/langs.sh >/dev/null

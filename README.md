@@ -236,8 +236,8 @@ The examples
   [SDLPoP](https://github.com/NagyD/SDLPoP) contributors; frank-prince's board
   port ([frank-prince](https://github.com/rh1tech/frank-prince)); **Sean
   Barrett**: stb_image and stb_vorbis
-- The ZX Spectrum: **Marat Fayzullin** (the Z80 core), **Andre Weissflog**
-  ([chips](https://github.com/floooh/chips)), FRANK OS (the Thumb-2 dispatcher)
+- The ZX Spectrum: [z80-core](https://github.com/rh1tech/z80-core) (the Z80),
+  **Andre Weissflog** ([chips](https://github.com/floooh/chips)), FRANK OS
 
 ## Licences
 

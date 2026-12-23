@@ -2,8 +2,8 @@
 /*
  * zx.h — ZX Spectrum 48K emulator
  *
- * Rewritten to use Fayzullin Z80 core + ARM ASM dispatcher instead of
- * chips z80.h per-T-state emulation.
+ * Rewritten to use z80-core (z80_core.h) instead of chips z80.h
+ * per-T-state emulation.
  *
  * Original structure based on zx2040 by antirez / chips by floooh.
  */
@@ -12,8 +12,7 @@
 #include <stddef.h>
 #include <stdalign.h>
 
-#include "Z80.h"
-#include "z80_arm.h"
+#include "z80_core.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -89,9 +88,8 @@ typedef struct {
     uint8_t *ram[3];   /* Allocated separately — avoids SRAM code/heap overlap */
 } zx_t;
 
-// zx_cpu, ZX_ROM, ZX_RAM must be defined by the including module
-// before #include "zx.h" with CHIPS_IMPL.  Typically these are macros
-// that dereference a heap-allocated app_globals_t via register r9.
+// zx_cpu (z80_t) must be defined by the including module before
+// #include "zx.h" with CHIPS_IMPL, and the Z80's bus and memory map are its.
 
 void zx_init(zx_t* sys, const zx_desc_t* desc);
 void zx_discard(zx_t* sys);
@@ -151,17 +149,8 @@ void zx_init(zx_t* sys, const zx_desc_t* desc) {
     sys->scanline_period = 224;
     sys->scanline_counter = sys->scanline_period;
 
-    /* Set up global memory pointers for Fayzullin callbacks */
-    ZX_ROM = (uint8_t *)desc->roms.zx48k.ptr;
-    ZX_RAM[0] = sys->ram[0];
-    ZX_RAM[1] = sys->ram[1];
-    ZX_RAM[2] = sys->ram[2];
-
-    /* Initialize Fayzullin Z80 */
-    ResetZ80(&zx_cpu);
-    zx_cpu.TrapBadOps = 0;
-    zx_cpu.IPeriod = sys->scanline_period;
-    zx_cpu.ICount = sys->scanline_period;
+    z80_core_reset(&zx_cpu);
+    zx_cpu.irq_once = 1;
 
     _zx_init_keyboard_matrix(sys);
 
@@ -181,8 +170,7 @@ void zx_discard(zx_t* sys) {
 
 void zx_reset(zx_t* sys) {
     CHIPS_ASSERT(sys && sys->valid);
-    ResetZ80(&zx_cpu);
-    zx_cpu.TrapBadOps = 0;
+    z80_core_reset(&zx_cpu);
     sys->memory_paging_disabled = false;
     sys->kbd_joymask = 0;
     sys->joy_joymask = 0;
@@ -191,11 +179,6 @@ void zx_reset(zx_t* sys) {
     sys->scanline_y = 0;
     sys->blink_counter = 0;
     sys->display_ram_bank = 0;
-
-    /* Re-setup memory pointers (ZX_ROM unchanged — points to const ROM image) */
-    ZX_RAM[0] = sys->ram[0];
-    ZX_RAM[1] = sys->ram[1];
-    ZX_RAM[2] = sys->ram[2];
 }
 
 uint32_t zx_exec(zx_t* sys, uint32_t micro_seconds) {
@@ -208,19 +191,22 @@ uint32_t zx_exec(zx_t* sys, uint32_t micro_seconds) {
         uint32_t batch = remaining;
         if (batch > (uint32_t)sys->scanline_counter)
             batch = sys->scanline_counter;
+        /* the ULA holds INT down for 32 T-states: with interrupts off then,
+         * this frame's is lost */
+        if (zx_cpu.irq != Z80_IRQ_NONE && batch > 32) batch = 32;
 
-        int ret = z80_arm_exec(batch);
+        int ret = z80_core_run(&zx_cpu, (int)batch);
+        zx_cpu.irq = Z80_IRQ_NONE;
         uint32_t ran = (ret < 0) ? batch + (uint32_t)(-ret) : batch - ret;
 
         sys->scanline_counter -= ran;
         remaining -= (ran < remaining) ? ran : remaining;
 
-        /* Tape trap: check BEFORE delivering interrupts, because
-         * IntZ80 clears IFF_HALT and advances PC past the HALT. */
-        if ((zx_cpu.IFF & IFF_HALT) && zx_cpu.PC.W == ZX_TAPE_TRAP_ADDR) {
+        /* Tape trap: before the next interrupt, which would end the HALT.
+         * PC is past it already. */
+        if ((zx_cpu.state & Z80_HALTED) && zx_cpu.pc.w == ZX_TAPE_TRAP_ADDR + 1) {
             if (sys->tape_trap) {
-                zx_cpu.IFF &= ~IFF_HALT;
-                zx_cpu.PC.W++; /* Advance past HALT */
+                zx_cpu.state &= ~Z80_HALTED;
                 sys->tape_trap(sys->tape_trap_ud);
             }
             /* else: no handler — leave Z80 halted; vblank interrupt
@@ -244,7 +230,7 @@ uint32_t zx_exec(zx_t* sys, uint32_t micro_seconds) {
             if (++sys->scanline_y >= sys->frame_scan_lines) {
                 sys->scanline_y = 0;
                 sys->blink_counter++;
-                IntZ80(&zx_cpu, INT_RST38);
+                zx_cpu.irq = Z80_IRQ(0xFF);
             }
         }
     }
@@ -580,40 +566,39 @@ bool zx_quickload(zx_t* sys, chips_range_t data) {
         }
     }
 
-    /* Load registers into Fayzullin Z80 struct */
-    ResetZ80(&zx_cpu);
-    zx_cpu.AF.B.h = hdr->A;  zx_cpu.AF.B.l = hdr->F;
-    zx_cpu.BC.B.h = hdr->B;  zx_cpu.BC.B.l = hdr->C;
-    zx_cpu.DE.B.h = hdr->D;  zx_cpu.DE.B.l = hdr->E;
-    zx_cpu.HL.B.h = hdr->H;  zx_cpu.HL.B.l = hdr->L;
-    zx_cpu.IX.W = (hdr->IX_h<<8)|hdr->IX_l;
-    zx_cpu.IY.W = (hdr->IY_h<<8)|hdr->IY_l;
-    zx_cpu.AF1.W = (hdr->A_<<8)|hdr->F_;
-    zx_cpu.BC1.W = (hdr->B_<<8)|hdr->C_;
-    zx_cpu.DE1.W = (hdr->D_<<8)|hdr->E_;
-    zx_cpu.HL1.W = (hdr->H_<<8)|hdr->L_;
-    zx_cpu.SP.W = (hdr->SP_h<<8)|hdr->SP_l;
-    zx_cpu.I = hdr->I;
-    zx_cpu.R = (hdr->R & 0x7F) | ((hdr->flags0 & 1)<<7);
+    /* Load the registers */
+    z80_core_reset(&zx_cpu);
+    zx_cpu.af.hi = hdr->A;  zx_cpu.af.lo = hdr->F;
+    zx_cpu.bc.hi = hdr->B;  zx_cpu.bc.lo = hdr->C;
+    zx_cpu.de.hi = hdr->D;  zx_cpu.de.lo = hdr->E;
+    zx_cpu.hl.hi = hdr->H;  zx_cpu.hl.lo = hdr->L;
+    zx_cpu.ix.w = (hdr->IX_h<<8)|hdr->IX_l;
+    zx_cpu.iy.w = (hdr->IY_h<<8)|hdr->IY_l;
+    zx_cpu.af_alt.w = (hdr->A_<<8)|hdr->F_;
+    zx_cpu.bc_alt.w = (hdr->B_<<8)|hdr->C_;
+    zx_cpu.de_alt.w = (hdr->D_<<8)|hdr->E_;
+    zx_cpu.hl_alt.w = (hdr->H_<<8)|hdr->L_;
+    zx_cpu.sp.w = (hdr->SP_h<<8)|hdr->SP_l;
+    zx_cpu.i = hdr->I;
+    zx_cpu.r = (hdr->R & 0x7F) | ((hdr->flags0 & 1)<<7);
 
     /* Set interrupt mode flags */
-    zx_cpu.IFF = 0;
-    if (hdr->EI != 0)   zx_cpu.IFF |= IFF_1;
-    if (hdr->IFF2 != 0) zx_cpu.IFF |= IFF_2;
+    if (hdr->EI != 0)   zx_cpu.state |= Z80_IFF1;
+    if (hdr->IFF2 != 0) zx_cpu.state |= Z80_IFF2;
     if (hdr->flags1 != 0xFF) {
         uint8_t im = hdr->flags1 & 3;
-        if (im == 1)      zx_cpu.IFF |= IFF_IM1;
-        else if (im == 2) zx_cpu.IFF |= IFF_IM2;
+        if (im == 1)      zx_cpu.im = 1;
+        else if (im == 2) zx_cpu.im = 2;
     } else {
-        zx_cpu.IFF |= IFF_IM1;
+        zx_cpu.im = 1;
     }
 
     if (ext_hdr) {
-        zx_cpu.PC.W = (ext_hdr->PC_h<<8)|ext_hdr->PC_l;
+        zx_cpu.pc.w = (ext_hdr->PC_h<<8)|ext_hdr->PC_l;
     } else {
-        zx_cpu.PC.W = (hdr->PC_h<<8)|hdr->PC_l;
+        zx_cpu.pc.w = (hdr->PC_h<<8)|hdr->PC_l;
     }
-    zx_cpu.TrapBadOps = 0;
+    
 
     sys->border_color = (hdr->flags0>>1) & 7;
     return true;
