@@ -16,45 +16,50 @@
       "excerpt": "Write and run programs on the board itself: a two-panel file manager, an editor like Turbo Pascal, two C compilers and Lua.",
       "summary": "Write and run programs on the board itself: a two-panel file manager, an editor like Turbo Pascal, two C compilers and Lua.",
       "highlights": [
-        "TinyCC and gcc 2.95.3 compiling on the board itself.",
-        "Lua, BASIC, MicroPython, JavaScript, Pascal, Forth and more from the card.",
-        "One API for the screen, sound, input, clock, network and expansion header."
+        "C, Lua, BASIC, Python, JavaScript, Pascal, Forth and more.",
+        "Ctrl+F9 compiles a C program and runs it in under a second.",
+        "Screen, sound, gamepads, network and the expansion header for your programs.",
+        "Examples to start from, Tetris and Doom among them."
       ]
     },
     "ru": {
       "excerpt": "Пишите и запускайте программы прямо на плате: двухпанельный файловый менеджер, редактор в духе Turbo Pascal, два компилятора C и Lua.",
       "summary": "Пишите и запускайте программы прямо на плате: двухпанельный файловый менеджер, редактор в духе Turbo Pascal, два компилятора C и Lua.",
       "highlights": [
-        "TinyCC и gcc 2.95.3 компилируют прямо на плате.",
-        "Lua, BASIC, MicroPython, JavaScript, Pascal, Forth и другие — с карты.",
-        "Единый API к экрану, звуку, вводу, часам, сети и разъёму расширения."
+        "C, Lua, BASIC, Python, JavaScript, Pascal, Forth и другие языки.",
+        "Ctrl+F9 собирает и запускает программу на C быстрее чем за секунду.",
+        "Экран, звук, геймпады, сеть и разъём расширения доступны из ваших программ.",
+        "Есть готовые примеры, среди них тетрис и Doom."
       ]
     },
     "uk": {
       "excerpt": "Пишіть і запускайте програми просто на платі: двопанельний файловий менеджер, редактор у дусі Turbo Pascal, два компілятори C і Lua.",
       "summary": "Пишіть і запускайте програми просто на платі: двопанельний файловий менеджер, редактор у дусі Turbo Pascal, два компілятори C і Lua.",
       "highlights": [
-        "TinyCC і gcc 2.95.3 компілюють просто на платі.",
-        "Lua, BASIC, MicroPython, JavaScript, Pascal, Forth та інші — з картки.",
-        "Єдиний API до екрана, звуку, введення, годинника, мережі й роз’єму розширення."
+        "C, Lua, BASIC, Python, JavaScript, Pascal, Forth та інші мови.",
+        "Ctrl+F9 збирає й запускає програму на C швидше ніж за секунду.",
+        "Екран, звук, геймпади, мережа та роз’єм розширення доступні з ваших програм.",
+        "Є готові приклади, серед них тетрис і Doom."
       ]
     },
     "be": {
       "excerpt": "Пішыце і запускайце праграмы проста на плаце: двухпанэльны файлавы менеджар, рэдактар у духу Turbo Pascal, два кампілятары C і Lua.",
       "summary": "Пішыце і запускайце праграмы проста на плаце: двухпанэльны файлавы менеджар, рэдактар у духу Turbo Pascal, два кампілятары C і Lua.",
       "highlights": [
-        "TinyCC і gcc 2.95.3 кампілююць проста на плаце.",
-        "Lua, BASIC, MicroPython, JavaScript, Pascal, Forth і іншыя — з карткі.",
-        "Адзіны API да экрана, гуку, уводу, гадзінніка, сеткі і раз’ёма пашырэння."
+        "C, Lua, BASIC, Python, JavaScript, Pascal, Forth і іншыя мовы.",
+        "Ctrl+F9 збірае і запускае праграму на C хутчэй чым за секунду.",
+        "Экран, гук, геймпады, сетка і раз’ём пашырэння даступныя з вашых праграм.",
+        "Ёсць гатовыя прыклады, сярод іх тэтрыс і Doom."
       ]
     },
     "de": {
       "excerpt": "Programme direkt auf der Platine schreiben und starten: Dateimanager mit zwei Fenstern, Editor wie in Turbo Pascal, zwei C-Compiler und Lua.",
       "summary": "Programme direkt auf der Platine schreiben und starten: Dateimanager mit zwei Fenstern, Editor wie in Turbo Pascal, zwei C-Compiler und Lua.",
       "highlights": [
-        "TinyCC und gcc 2.95.3 kompilieren direkt auf der Platine.",
-        "Lua, BASIC, MicroPython, JavaScript, Pascal, Forth und mehr von der Karte.",
-        "Eine API für Bildschirm, Ton, Eingabe, Uhr, Netzwerk und Erweiterungsleiste."
+        "C, Lua, BASIC, Python, JavaScript, Pascal, Forth und mehr.",
+        "Strg+F9 übersetzt ein C-Programm und startet es in unter einer Sekunde.",
+        "Bild, Ton, Gamepads, Netzwerk und Erweiterungsleiste stehen deinen Programmen offen.",
+        "Beispiele zum Loslegen, darunter Tetris und Doom."
       ]
     }
   },
