@@ -654,7 +654,7 @@ static int s_mouse(int m[4]) {
     if (frank_input_mouse(&dx, &dy, &wh, &b)) A.mouse_seen = true;
     int w, h;
     screen_size(&w, &h);
-    A.mx += dx, A.my += dy, A.mwheel += wh, A.mb = b;
+    A.mx += dx, A.my -= dy, A.mwheel += wh, A.mb = b;
     A.mx = A.mx < 0 ? 0 : A.mx >= w ? w - 1 : A.mx;
     A.my = A.my < 0 ? 0 : A.my >= h ? h - 1 : A.my;
     if (!A.mouse_seen) {

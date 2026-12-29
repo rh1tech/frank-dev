@@ -9,3 +9,5 @@ CLAUDE.md
 examples/.clangd
 # built
 examples/doom/doom.elf
+# (gcc 2.95.3: what its generators made; its build needs them)
+!third_party/gcc-2.95.3/build/

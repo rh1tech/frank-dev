@@ -51,7 +51,7 @@ static int fk_mouse(int *dx, int *dy, int *wheel, int *buttons) {
     uint8_t b = 0;
     const bool moved = frank_input_mouse(&x, &y, &w, &b);
     if (dx) *dx = x;
-    if (dy) *dy = y;
+    if (dy) *dy = -y;   /* frank-sdk: up is +; the screen: down */
     if (wheel) *wheel = w;
     if (buttons) *buttons = b;
     return moved;

@@ -28,11 +28,15 @@ add_executable(frank_dev ${FRANK_DEV_SOURCES})
 target_include_directories(frank_dev PRIVATE src src/cc third_party/lua third_party/picomite/loader third_party/media third_party/cjson third_party/regex)
 target_compile_definitions(frank_dev PRIVATE FW_NAME="frank-dev" FW_VERSION="${FW_VERSION}")
 # HDMI through PIO (build.sh -pio, frank-sdk's FRANK_HDMI_BACKEND): src/video/vid.c's other back-end
-# VGA (build.sh -vga: frank-sdk's FRANK_VIDEO_OUT=vga through vga_pio): the same, no HDMI sound
+# VGA (build.sh -vga: third_party/vga_pio, frank-sdk's of before): the same, no HDMI sound
 if(FRANK_VIDEO_OUT STREQUAL "vga")
     target_compile_definitions(frank_dev PRIVATE FRANKDEV_VIDEO_VGA=1)
 elseif(FRANK_HDMI_BACKEND STREQUAL "pio")
     target_compile_definitions(frank_dev PRIVATE FRANKDEV_VIDEO_PIO=1)
+endif()
+if(FRANK_VIDEO_OUT STREQUAL "vga")
+    target_sources(frank_video INTERFACE ${CMAKE_CURRENT_LIST_DIR}/third_party/vga_pio/vga_pio.c)
+    target_include_directories(frank_video INTERFACE ${CMAKE_CURRENT_LIST_DIR}/third_party/vga_pio ${FRANK_SDK_DIR}/drivers/video)
 endif()
 target_link_libraries(frank_dev frank_video frank_audio frank_storage frank_input frank_rtc
     hardware_i2c hardware_pwm)

@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#undef perror   /* (a macro of frank-dev's stdio.h) */
+
 char *strerror(int e);
 
 static char *no_env[] = {0};
